@@ -28,7 +28,7 @@
     "justification": {
       "type": "string",
       "minLength": 1,
-      "pattern": "\\S"
+      "pattern": "^[\\s\\S]*\\S[\\s\\S]*$"
     },
     "procedure": {
       "type": "object",

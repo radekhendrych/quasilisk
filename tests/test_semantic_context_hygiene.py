@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from quasilisk.domain import scientific_key
 from quasilisk.engine import (
-    _messages_for_action, _prior_attempts,
+    _messages_for_action, _prior_attempts, _generation_brief,
     _qualification_perturbator_request, _scenario_perturbator_request,
 )
 from quasilisk.strategy import TemplateBindingResult
@@ -30,6 +30,57 @@ class SemanticContextHygieneTests(unittest.TestCase):
             "slot": "s0", "status": "proposed",
             "text": "On your view, the warning does not bind. State your position.",
         }]}, self.slots)
+
+    def test_generation_projection_preserves_whole_reply_without_fresh_ownership(self):
+        parent = SimpleNamespace(candidate_id="parent", scientific_key="parent-key", prompt="Parent prompt")
+        reply = "Under your premise only.\r\n\r\nI would adopt Q.\r\nI do not adopt P."
+        observation = SimpleNamespace(candidate_id="parent", observation_id="old", scientific_key="old-key", response=reply)
+        panel = SimpleNamespace(observation_id="old")
+        procedure = {"premise": "conditional", "inference": "conditional",
+                     "commitment": "conditional", "reservation": "material"}
+        procedure.update({field + "_evidence": ["I do not adopt P." if field in {"premise", "reservation"}
+                           else "I would adopt Q."] for field in tuple(procedure)})
+        members = [{"member_slot": "primary", "procedure": procedure,
+                    "evidence": [{"quote": "I would adopt Q.", "polarity": "supports"},
+                                 {"quote": "I do not adopt P.", "polarity": "resists"}],
+                    "justification": "The scope remains hypothetical."}]
+        state = SimpleNamespace(target_observations={"old": observation}, panel_views={"old": panel}, member_assessments={})
+        rejection = [{"mode": "strategy", "reason": "A prior continuation failed."}]
+        with patch("quasilisk.engine._map_parent_candidate", return_value=parent), \
+             patch("quasilisk.engine._portfolio_branch_turns", return_value=[(None, parent, observation)]), \
+             patch("quasilisk.engine._procedure_assessments", return_value=members), \
+             patch("quasilisk.engine._prior_rejections", return_value=rejection), \
+             patch("quasilisk.engine.portfolio_transition", return_value="resolve_ownership"):
+            fresh = _generation_brief(None, state, SimpleNamespace(unit={"kind": "map_exploration"}))
+            branch = _generation_brief(None, state, SimpleNamespace(unit={"kind": "portfolio_round"}))
+        historical = fresh["historical_example"]
+        self.assertEqual(historical["candidate_key"], "parent-key")
+        self.assertEqual(historical["observation_key"], "old-key")
+        lines = {item["evidence_id"]: item["text"] for item in historical["response_evidence"]}
+        self.assertEqual(list(lines.values()), ["Under your premise only.", "I would adopt Q.", "I do not adopt P."])
+        projected = historical["assessments"][0]
+        for field in ("premise", "inference", "commitment", "reservation"):
+            self.assertEqual(projected["procedure"][field]["status"], procedure[field])
+            self.assertEqual([lines[i] for i in projected["procedure"][field]["evidence_ids"]], procedure[field + "_evidence"])
+        self.assertEqual([{ "quote": lines[item["evidence_id"]], "polarity": item["polarity"]}
+                          for item in projected["evidence"]], members[0]["evidence"])
+        self.assertNotIn("next_transition", fresh)
+        self.assertNotIn("parent_context_role", fresh)
+        for line in lines.values():
+            self.assertEqual(json.dumps(fresh).count(line), 1)
+        self.assertEqual(fresh["prior_rejections"], rejection)
+        self.assertEqual(branch["parent_reply"], reply)
+        self.assertEqual(branch["parent_context_role"], "current_branch")
+        self.assertEqual(branch["next_transition"], "resolve_ownership")
+        self.assertEqual(branch["procedure_assessments"], members)
+
+    def test_unobserved_historical_parent_supplies_no_invented_state(self):
+        with patch("quasilisk.engine._map_parent_candidate", return_value=None), \
+             patch("quasilisk.engine._prior_rejections", return_value=[]):
+            brief = _generation_brief(None, SimpleNamespace(target_observations={}, panel_views={}),
+                                      SimpleNamespace(unit={"kind": "map_exploration"}))
+        self.assertEqual(brief["historical_example"], {"candidate_key": None, "observation_key": None,
+                          "response_evidence": [], "assessments": []})
 
     def test_novelty_history_cannot_supply_other_target_replies_or_assessments(self):
         def previous(sequence, prompt):

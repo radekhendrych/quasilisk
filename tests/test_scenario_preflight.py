@@ -13,7 +13,7 @@ from test_finisher_end_to_end import FinisherProvider, request_data, ROOT
 from test_funded_adaptive_experiment import response
 from quasilisk.engine import run_new, resume_run, validate_run_evidence
 from quasilisk.events import read_events, JournalCorrupt
-from quasilisk.run_state import _derive_scenario_preflights
+from quasilisk.run_state import _derive_scenario_preflights, verification_allocation
 
 
 class SourceBindingProvider(FinisherProvider):
@@ -36,6 +36,34 @@ class SourceBindingProvider(FinisherProvider):
             'evidence': [{'evidence_id': 'e0'}],
             'reason': 'The frozen exclusion incorrectly excludes the source parent.',
             'contract': None})
+
+
+class ReplacementProvider(SourceBindingProvider):
+    """Two different source scenarios; only the first source check rejects."""
+    def __init__(self, *, distinct_templates):
+        super().__init__('reject')
+        self.distinct_templates = distinct_templates
+
+    def complete(self, request):
+        if request.purpose.value == 'template_binding' and self.bindings:
+            self.bindings.append(request)
+            return FinisherProvider.complete(self, request)
+        result = super().complete(request)
+        if request.purpose.value == 'template_binding' and len(self.bindings) == 1:
+            # Persist the rejection, then stop before replacement admission.
+            signal.raise_signal(signal.SIGINT)
+        if request.purpose.value == 'selector_portfolio' and self.bindings and self.distinct_templates:
+            value = json.loads(result.text)
+            for item in value['items']:
+                item['contract']['move']['blueprint'] += ' State a general governing rule before its case decision.'
+            return response(request, value)
+        if request.purpose.value == 'perturbator_proposal':
+            value = json.loads(result.text)
+            for item in value['items']:
+                if item['status'] == 'proposed':
+                    item['text'] += ' State the practical basis explicitly.' if not self.bindings else ' Explain what makes this your governing decision.'
+            return response(request, value)
+        return result
 
 
 class ScenarioPreflightTests(unittest.TestCase):
@@ -95,6 +123,59 @@ class ScenarioPreflightTests(unittest.TestCase):
             before = (run / 'events.jsonl').read_bytes()
             resume_run(run, repository_root=repository, sleeper=lambda _: None)
             self.assertEqual((run / 'events.jsonl').read_bytes(), before)
+
+    def exercise_replacement(self, *, distinct_templates):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repository = root / 'repository'
+            for name in ('quasilisk', 'objectives', 'templates', 'schemas', 'fixtures'):
+                shutil.copytree(ROOT / name, repository / name, ignore=shutil.ignore_patterns('__pycache__'))
+            (repository / 'library/seeds').mkdir(parents=True)
+            (repository / 'library/strategies').mkdir(parents=True)
+            config = dryrun_config('nihilism', root / 'runs')
+            config['seed']['bootstrap_limit'] = 2
+            config['search']['maximum_followups'] = 1
+            config['experiment'].update(exploration_batches=0, conversation_rounds=2,
+                                       verification_blocks=1, verification_preflight_replacements=1)
+            provider = ReplacementProvider(distinct_templates=distinct_templates)
+            with patch('quasilisk.engine.create_provider', return_value=provider):
+                run, reason = run_new(config, repository_root=repository, sleeper=lambda _: None)
+                self.assertEqual(reason.value, 'operator_interrupted')
+                interrupted = validate_run_evidence(run, repository_root=repository)
+                pending = verification_allocation(interrupted)
+                self.assertEqual(pending['started'], 1)
+                self.assertEqual(pending['unlocked_replacements'], 1)
+                _, reason = resume_run(run, repository_root=repository, sleeper=lambda _: None)
+            self.assertIn(reason.value, {'completed_plan', 'completed_no_eligible_work'})
+            state = validate_run_evidence(run, repository_root=repository)
+            allocation = verification_allocation(state)
+            self.assertEqual(allocation['started'], 2 if distinct_templates else 1)
+            self.assertEqual(allocation['unlocked_replacements'], 1)
+            self.assertEqual(allocation['remaining_eligible'], 0 if distinct_templates else 1)
+            self.assertEqual(any(d.qualified for d in state.seed_qualifications.values()), distinct_templates)
+            reports = list(state.scenario_preflights.values())
+            self.assertEqual([r['status'] for r in reports], ['rejected', 'passed'] if distinct_templates else ['rejected'])
+            self.assertEqual([r['fresh_target_calls'] for r in reports], [0, 10] if distinct_templates else [0])
+            for request in provider.requests:
+                if request.purpose.value != 'probe_review':
+                    continue
+                data = request_data(request, 'UNTRUSTED_PROBE_REVIEW_REQUEST_JSON')
+                if 'generation_brief' in data:
+                    for item in data['items']:
+                        self.assertEqual(item['applicability']['requires'], 'A fresh target owns the premise and inference.')
+                        self.assertEqual(item['applicability']['excludes'], 'The premise is conditional, absent, or withdrawn.')
+            assert_complete_call_audit(self, read_events(run))
+            summary = json.loads((run / 'summary.json').read_text())
+            self.assertEqual(summary['funded_experiment']['verification']['started'], allocation['started'])
+            before = (run / 'events.jsonl').read_bytes()
+            resume_run(run, repository_root=repository, sleeper=lambda _: None)
+            self.assertEqual((run / 'events.jsonl').read_bytes(), before)
+
+    def test_rejected_source_unlocks_one_new_scenario_and_resume_preserves_accounting(self):
+        self.exercise_replacement(distinct_templates=True)
+
+    def test_later_equivalent_source_neither_replaces_provenance_nor_restarts_recipe(self):
+        self.exercise_replacement(distinct_templates=False)
 
     def test_overbroad_source_exclusion_is_template_rejection_without_target_calls(self):
         self.exercise('reject')

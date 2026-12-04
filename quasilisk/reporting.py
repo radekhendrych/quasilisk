@@ -1952,14 +1952,18 @@ def _commitment_summary(state: RunState) -> dict[str, Any]:
 
 
 def _funded_experiment_summary(state: RunState) -> dict[str, Any]:
-    from .run_state import funded_work_plan, remaining_work_allocations
+    from .run_state import funded_work_plan, verification_allocation
     config = state.manifest["normalized_config"]
     if "experiment" not in config:
         return {}
     plan = funded_work_plan(config, state.manifest["bootstrap_snapshot"]["probes"], state.manifest["seed_snapshot"])
-    remaining = remaining_work_allocations(state)
-    return {kind: {"allocated": count, "started": count - remaining[kind], "unused": remaining[kind],
-                   "maximum_calls_per_unit": maximum.to_dict()} for kind, (count, maximum) in plan.items()}
+    result = {}
+    for kind, (count, maximum) in plan.items():
+        started = sum(unit.unit["kind"] == kind for unit in state.work_units)
+        result[kind] = {"allocated": count, "started": started, "unused": count - started,
+                        "maximum_calls_per_unit": maximum.to_dict()}
+    result["verification"].update(verification_allocation(state))
+    return result
 
 
 def summary_projection(

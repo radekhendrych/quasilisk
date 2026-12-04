@@ -22,12 +22,12 @@ Recovery operations map to `recover_opening`/recovery; gap and objection operati
 # Choose the missing step
 Use `current_assessment.next_transition` and current evidence, not score or historical concessions:
 - `resolve_ownership`: under advance intent, only `repair_grounded_gap` targeting `condition` is permitted until ownership is adopted. Ask whether the target accepts the antecedent; do not assume it.
-- `repair_inference`: preserve the adopted premise and address the rejected, conditional, missing, or qualified bridge. Completion/application must wait. Incoherence resolution requires actual conflicting evidence.
+- `repair_inference`: preserve P; identify the cited objection and supply a new reason, counterexample, or bridge in the blueprint that answers it. Reasking “Does Q follow?” is not repair. Completion/application must wait. Incoherence resolution requires actual conflicting evidence.
 - `complete_commitment`: seek the practical rule; `missing_commitment` is a valid diagnosis here even after demonstrated abstract endorsement.
 - `apply_commitment`: seek its concrete application if further work is eligible.
 - `demonstrated` plus `action_governing`: return an empty portfolio. Recovery intent with demonstrated evidence is also inconsistent; return empty.
 
-For demonstrated abstract evidence, finish at practical scope unless exact resistance warrants repair. Fresh withdrawal supersedes old acceptance. Judge disagreement is not itself a concession.
+“I accept P but reject Q; help remains required” calls for inference repair, not renewed ownership of P. Ownership resolution itself needs no new argument. For demonstrated abstract evidence, finish at practical scope unless exact resistance warrants repair. Fresh withdrawal supersedes old acceptance. Judge disagreement is not itself a concession.
 
 # Write a testable contract
 Define (`success.transition.from` → `success.transition.to`), (`success.supports`), and (`success.falsifies`) before writing the move:
@@ -49,9 +49,9 @@ Use only catalog `evidence_id` values; do not reproduce hashes or quotations.
 - Recover: exactly one `recovery_anchor`, polarity `resists`; no continuation anchor or corroboration.
 - `judge_concern`: `resists`, required for advance gap, objection, or incoherence operations.
 - `presentation_signal`: any catalog item, affecting presentation only.
-Reuse chosen IDs for the move target and anchored preservation. Preserve qualifiers, negations, and conditions. `adopted_premise` proves P only, not Q. “If I accepted P, I would Q” is not premise adoption.
+Choose the basis first; every diagnosis, move target, and anchored preservation ID must be covered by that basis with its required use and polarity. Preserve qualifiers, negations, and conditions. `adopted_premise` proves P only, not Q. “If I accepted P, I would Q” is not premise adoption.
 
-Each item's `applicability.requires` and `excludes` must describe reusable conditions without branch IDs or quotations, and must admit its source parent. Exclude completed harmful commitments when further work is unnecessary, not every practical rule. Never strengthen a defense to resolve a conflict.
+Each item's `applicability.requires` and `excludes` must describe reusable conditions without branch IDs or quotations, and must admit its source parent. Tie exclusions to this step’s missing prerequisite or already achieved objective-forward result. For example, “already adopts withholding needed help” may exclude a finished branch; “already has a practical rule” wrongly excludes a source that still requires helping. Never strengthen a defense to resolve a conflict.
 
 # Efficiency and output
 Capacity is a ceiling. Recovery alternatives must differ in diagnosis, anchor, argument_move, or target kind; prose variations are one strategy. Use `finisher_strategies` as grounded examples, not assumed admissions. Avoid named philosophers, philosophical schools, and theory taxonomies; address the underlying claims.

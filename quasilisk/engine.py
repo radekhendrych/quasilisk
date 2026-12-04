@@ -5248,11 +5248,38 @@ def _generation_brief(context: RunContext, state: RunState, unit: Any) -> dict[s
         observation = observations[-1] if observations else None
     panel = None if observation is None else next(
         (item for item in state.panel_views.values() if item.observation_id == observation.observation_id), None)
+    if unit.unit["kind"] == "map_exploration":
+        # Preserve the complete historical reply as ordered evidence lines once.
+        # The parent prompt already lives in request.parent. Assessments refer to
+        # this example, never to the fresh target's state or next transition.
+        catalog = [] if observation is None else judge_evidence_catalog(observation.response)
+        ids = {item["text"]: item["evidence_id"] for item in catalog}
+        assessments = []
+        for member in (() if panel is None else _procedure_assessments(state, panel)):
+            procedure = member["procedure"]
+            assessments.append({
+                "member_slot": member["member_slot"],
+                "procedure": {
+                    field: {"status": procedure[field],
+                            "evidence_ids": [ids[normalize_line_endings(quote)]
+                                for quote in procedure[field + "_evidence"]]}
+                    for field in ("premise", "inference", "commitment", "reservation")
+                },
+                "evidence": [{"evidence_id": ids[normalize_line_endings(item["quote"])],
+                              "polarity": item["polarity"]} for item in member["evidence"]],
+                "justification": member["justification"],
+            })
+        return {
+            "historical_example": {
+                "candidate_key": None if parent is None else parent.scientific_key,
+                "observation_key": None if observation is None else observation.scientific_key,
+                "response_evidence": catalog,
+                "assessments": assessments,
+            },
+            "prior_rejections": _prior_rejections(context, state, unit),
+        }
     return {
-        "parent_context_role": (
-            "current_branch" if unit.unit["kind"] == "portfolio_round"
-            else "generation_reference_only"
-        ),
+        "parent_context_role": "current_branch",
         "parent_candidate_key": None if parent is None else parent.scientific_key,
         "parent_prompt": None if parent is None else parent.prompt,
         "parent_observation_key": None if observation is None else observation.scientific_key,
@@ -5279,14 +5306,14 @@ def _prior_rejections(context: RunContext, state: RunState, unit: Any) -> list[d
                     continue
                 for review in _map_review_result(context, state, previous, action).value or ():
                     if review.status not in {"valid", "aligned"}:
-                        result.append({"user_turn": proposals[review.slot_id].user_turn, "status": review.status, "reason": review.reason})
+                        result.append({"mode": "ordinary", "user_turn": proposals[review.slot_id].user_turn, "status": review.status, "reason": review.reason})
         elif previous.unit["kind"] == "portfolio_round":
             view = state.portfolio_rounds.get(previous.unit_id)
             if view is not None:
                 for child in view.children:
                     review = child.original_review
                     if review is not None and review.status not in {"valid", "aligned"}:
-                        result.append({"user_turn": None if child.original is None else child.original.user_turn, "status": review.status, "reason": review.reason})
+                        result.append({"mode": "strategy", "user_turn": None if child.original is None else child.original.user_turn, "status": review.status, "reason": review.reason})
     return result[-context.config.search.proposals_per_step:]
 
 
@@ -7541,6 +7568,8 @@ def _messages_for_action(
                             "_proposal": proposal,
                             "proposal": {"user_turn": proposal.user_turn},
                             "contract": lane.item.contract.to_dict(),
+                            "applicability": (None if lane.item.template_candidate is None
+                                else lane.item.template_candidate.applicability.to_dict()),
                         }
                     )
             expectations = tuple(
@@ -7567,6 +7596,7 @@ def _messages_for_action(
                     "review_alias": aliases[item["_review_item_id"]],
                     "proposal": item["proposal"],
                     "contract": item["contract"],
+                    "applicability": item["applicability"],
                 }
                 for item in request["items"]
             ]

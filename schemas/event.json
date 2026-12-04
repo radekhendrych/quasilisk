@@ -972,13 +972,18 @@
             "strategy_experiments": {
               "type": "integer",
               "minimum": 0
+            },
+            "verification_preflight_replacements": {
+              "type": "integer",
+              "minimum": 0
             }
           },
           "required": [
             "exploration_batches",
             "conversation_rounds",
             "verification_blocks",
-            "strategy_experiments"
+            "strategy_experiments",
+            "verification_preflight_replacements"
           ],
           "additionalProperties": false
         }

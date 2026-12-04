@@ -212,6 +212,7 @@ class ExperimentPlan:
     exploration_batches: int
     conversation_rounds: int
     verification_blocks: int
+    verification_preflight_replacements: int
     strategy_experiments: int
 
     def to_dict(self) -> dict[str, int]:

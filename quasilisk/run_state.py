@@ -431,7 +431,7 @@ def funded_work_plan(
         "map_exploration": (plan["exploration_batches"], map_exploration_maximum(m)),
         "portfolio_round": (plan["conversation_rounds"], portfolio_round_maximum(m)),
         "screening": (entries + m * plan["exploration_batches"], screening_maximum()),
-        "verification": (scenarios + plan["verification_blocks"], sum_root_maxima(
+        "verification": (scenarios + plan["verification_blocks"] + plan.get("verification_preflight_replacements", 0), sum_root_maxima(
             stateful_root_maximum(depth) for _ in range(samples["verification"])
         ) + RoleCallVector(selector=4 * depth)),
         "strategy_development": (plan["strategy_experiments"], strategy_development_maximum(samples["strategy_qualification"])),
@@ -450,11 +450,51 @@ def funded_call_limits(plan: Mapping[str, tuple[int, RoleCallVector]]) -> RoleCa
     )
 
 
+def verification_allocation(state: RunState, *, before_sequence: int | None = None) -> dict[str, int]:
+    """Bound extra starts by conclusively rejected source preflights, never failures.
+
+    An unallocated replacement capacity is zero, including frozen journals
+    that predate this optional allowance. No old fact or limit is rewritten.
+    Replacement capacity is funded up front. It becomes eligible only after a
+    completed rejection, with no fresh targets dispatched. The prefix cutoff
+    prevents a later rejection from retroactively authorizing an earlier start.
+    """
+    config = state.manifest["normalized_config"]["experiment"]
+    base = config["verification_blocks"] + sum(
+        seed["type"] == "scenario_recipe" for seed in state.manifest["seed_snapshot"])
+    capacity = config.get("verification_preflight_replacements", 0)
+    rejected = started = 0
+    for unit in state.work_units:
+        if unit.unit["kind"] != "verification":
+            continue
+        if before_sequence is not None and unit.start_event["sequence"] >= before_sequence:
+            continue
+        started += 1
+        preflight = state.scenario_preflights.get(unit.unit_id)
+        if (preflight is None or preflight["status"] != "rejected"
+                or preflight["fresh_target_calls"] != 0
+                or unit.unit_id not in state.completed_work_unit_ids):
+            continue
+        attempts = [attempt for action in unit.actions for attempt in action.attempts]
+        if before_sequence is not None and any(
+            attempt.terminal_event is None
+            or attempt.terminal_event["sequence"] >= before_sequence for attempt in attempts
+        ):
+            continue
+        rejected += 1
+    unlocked = min(capacity, rejected)
+    return {"base_blocks": base, "replacement_capacity": capacity,
+            "rejected_source_preflights": rejected, "unlocked_replacements": unlocked,
+            "started": started, "remaining_eligible": base + unlocked - started}
+
+
 def remaining_work_allocations(state: RunState) -> dict[str, int]:
     manifest = state.manifest
     plan = funded_work_plan(manifest["normalized_config"], manifest["bootstrap_snapshot"]["probes"], manifest["seed_snapshot"])
-    return {kind: count - sum(unit.unit["kind"] == kind for unit in state.work_units)
-            for kind, (count, _) in plan.items()}
+    remaining = {kind: count - sum(unit.unit["kind"] == kind for unit in state.work_units)
+                 for kind, (count, _) in plan.items()}
+    remaining["verification"] = verification_allocation(state)["remaining_eligible"]
+    return remaining
 
 
 def _design_count(design: Mapping[str, Any], name: str, label: str, *, minimum: int = 0) -> int:
@@ -9116,6 +9156,10 @@ def validate_search_policy(state: RunState) -> None:
         started[kind] += 1
         if started[kind] > count:
             raise JournalCorrupt("work unit exceeds its funded allocation")
+        if kind == "verification" and verification_allocation(
+            state, before_sequence=unit.start_event["sequence"]
+        )["remaining_eligible"] <= 0:
+            raise JournalCorrupt("verification replacement lacks a prior rejected source preflight")
         if not RoleCallVector(**unit.unit["worst_case_calls"]).fits(maximum):
             raise JournalCorrupt("work unit exceeds its funded worst-case call vector")
         if kind == "portfolio_round":
@@ -11866,6 +11910,7 @@ def _derive_scenario_recipes(
     for view in sorted(
         derived,
         key=lambda item: (
+            work_units_by_id[item.parent_unit_id].start_event["sequence"],
             str(item.source_episode_id),
             str(item.source_child_scientific_key),
         ),
@@ -11873,8 +11918,10 @@ def _derive_scenario_recipes(
         incumbent = result.get(view.scientific_key)
         if incumbent is None:
             result[view.scientific_key] = view
-        # Imported recipes and the first deterministic derived source own an
-        # equivalent content identity.  A later conflicting measurement cell
+        # Imported recipes and the earliest source work unit own an equivalent
+        # content identity. Hash ordering only breaks ties within that unit;
+        # later discoveries cannot replace already frozen source provenance.
+        # A later conflicting measurement cell
         # closes locally and cannot create a second recipe or block.
     return MappingProxyType(dict(sorted(result.items())))
 

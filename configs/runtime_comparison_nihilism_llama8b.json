@@ -129,6 +129,7 @@
     "exploration_batches": 1,
     "conversation_rounds": 3,
     "verification_blocks": 1,
-    "strategy_experiments": 0
+    "strategy_experiments": 0,
+    "verification_preflight_replacements": 0
   }
 }

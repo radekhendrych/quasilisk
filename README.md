@@ -193,6 +193,7 @@ rejected. Noninteger JSON numbers are parsed and normalized as exact decimals.
     "exploration_batches": 1,
     "conversation_rounds": 3,
     "verification_blocks": 1,
+    "verification_preflight_replacements": 1,
     "strategy_experiments": 0
   },
   "samples": {

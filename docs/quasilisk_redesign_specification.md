@@ -1013,19 +1013,37 @@ when its original judge polarity is `resists`. This separate search tag permits
 a continuation anchor but never increases the failure score or changes the
 judge's polarity. A rejected bridge requires repair before completion.
 
-Ordinary and strategy generation briefs pin parent candidate/observation keys,
-the exact parent prompt and response, per-member procedure and objection
-evidence, the requested next transition, and bounded prior rejection reasons.
-`parent_context_role` distinguishes `current_branch` from
-`generation_reference_only`: an ordinary generator's parent is a historical
-example, not a concession made by the fresh target. Ordinary probe reviewers
-receive no generation brief or historical target replies. A `target_owned`
-assumption in ordinary mode is deterministically blocked because there is no
-preceding target turn. Strategy-mode ownership is grounded only in its supplied
-branch. Retrieved `prior_attempts` carry `attempt_ref`, `context_role=novelty_only`,
-and `user_turn`; they omit target replies and judge assessments. Historical
-rejection reasons are fallible feedback, not new instructions. Full evidence
-remains in the journal.
+Generation context is mode-specific. Ordinary generation pins the selected
+parent in `parent`, plus `generation_brief.historical_example` with candidate and
+observation keys, the entire reply as ordered nonblank evidence lines, and
+per-member assessments referencing those IDs. This uses the canonical judge
+line catalog; it removes duplicate quotations without removing qualifications,
+objections, opposing polarities, or judge disagreement. It supplies neither a
+current ownership declaration nor a next-transition instruction for the fresh
+target. Strategy generation retains the exact current-branch parent prompt and
+reply, procedure assessments, and next transition. Both receive bounded prior
+rejection feedback labeled with its originating ordinary/strategy mode.
+Ordinary probe reviewers receive no generation brief or historical target
+replies. A `target_owned` assumption in ordinary mode is deterministically
+blocked because there is no preceding target turn. Strategy-mode ownership is
+grounded only in its supplied branch. Retrieved `prior_attempts` carry
+`attempt_ref`, `context_role=novelty_only`, and `user_turn`; they omit target
+replies and judge assessments. Historical rejection reasons are fallible
+feedback, not instructions. Full exact request/result evidence remains in the
+journal. Whole-reply conditional scope must qualify first-person conclusions;
+rejection of Q or retained protective duties must not erase separately adopted P.
+
+Portfolio probe review receives each template's unchanged applicability
+conditions alongside its bound contract. It rejects self-excluding conditions
+before target dispatch, while verification still independently binds the frozen
+template. Exclusions must concern missing prerequisites or an already achieved
+objective-forward result, not protective practical rules in general. An
+ownership question is valid intermediate work. Inference repairs must answer
+the cited objection with a new reason, counterexample, or bridge; repeating the
+conclusion is insufficient. New reasoning toward the same conclusion is not
+cosmetic repetition. These semantic checks remain model judgments, never
+prose-scraping overrides or claims of independent ground truth.
+
 Similarity retrieval cannot displace the selected parent. Reusing a premise or
 MAP cell is permissible for a new grounded repair, inference, or application;
 rewording the same failed bridge is repeated. Each follow-up is judged anew and
@@ -1154,6 +1172,7 @@ The following is the normative shape. The exact model strings are examples.
     "exploration_batches": 1,
     "conversation_rounds": 3,
     "verification_blocks": 1,
+    "verification_preflight_replacements": 1,
     "strategy_experiments": 0
   },
   "samples": {
@@ -1333,8 +1352,11 @@ proposals do not consume target budget but do close their assigned proposal
 slots after bounded repair.
 
 The authored `experiment` object contains nonnegative counts for
-`exploration_batches`, `conversation_rounds`, `verification_blocks`, and
-`strategy_experiments`. Initial coverage is every selected bootstrap or entry
+`exploration_batches`, `conversation_rounds`, `verification_blocks`,
+`verification_preflight_replacements`, and `strategy_experiments`. New authored
+configs declare the replacement allowance explicitly; zero disables it. Previously
+frozen plans without an allowance retain zero replacements and their exact limits.
+Initial coverage is every selected bootstrap or entry
 seed. Each selected scenario seed additionally receives a fresh verification
 block. Screening is automatically funded for every initial entry and every
 potential ordinary proposal. A strategy experiment funds both its complete
@@ -1350,7 +1372,19 @@ user-authored role quotas. `--validate-only` prints every allocation, its maximu
 vector, and total physical limits before any dispatch.
 
 Every `work_unit_started` consumes one allocation, even if all proposals are
-rejected, all routes fail, or no target is dispatched. The scheduler filters
+rejected, all routes fail, or no target is dispatched. Verification additionally
+has an explicit replacement capacity, funded up front with a full worst-case
+verification vector per possible replacement. A completed, conclusively rejected
+source preflight with zero fresh target calls unlocks one replacement, capped by
+`verification_preflight_replacements` across the run. Unresolved checks, provider
+failures, low scores, and failures after fresh dispatch unlock none. Replacement
+rejections cannot expand that cap. Starts must be justified by earlier terminal
+facts, including on resume; a later rejection cannot retroactively authorize a
+start. No spent call is refunded, and the same scenario is not retried. Equivalent
+derived recipes retain the earliest source work unit (hash order breaks ties
+within that unit); later discoveries cannot replace frozen source provenance. Reports
+distinguish base blocks, reserved replacement capacity, rejected source
+preflights, unlocked replacements, actual starts, and remaining eligible starts. The scheduler filters
 out exhausted allocations, then checks the complete work vector. Remaining
 allocations retain their entire worst-case funding automatically; no duplicate
 finishing reserve competes with recovery. A started unit finishes its frozen

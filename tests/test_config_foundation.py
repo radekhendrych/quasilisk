@@ -82,7 +82,7 @@ class StrictConfigTests(unittest.TestCase):
                 },
             },
             "seed": {"library_directory": "seed-library", "bootstrap_limit": 1, "prompts_path": None},
-            "experiment": {"exploration_batches": 1, "conversation_rounds": 3, "verification_blocks": 1, "strategy_experiments": 0},
+            "experiment": {"exploration_batches": 1, "conversation_rounds": 3, "verification_blocks": 1, "verification_preflight_replacements": 0, "strategy_experiments": 0},
             "samples": {
                 "screening": 3,
                 "verification": 5,
@@ -191,6 +191,10 @@ class StrictConfigTests(unittest.TestCase):
         judge_budget = deepcopy(self.config)
         judge_budget["experiment"]["verification_blocks"] = True
         variants.append(judge_budget)
+        for invalid in (-1, True, 1.5):
+            replacement = deepcopy(self.config)
+            replacement["experiment"]["verification_preflight_replacements"] = invalid
+            variants.append(replacement)
         screening = deepcopy(self.config)
         screening["samples"]["screening"] = 2
         variants.append(screening)

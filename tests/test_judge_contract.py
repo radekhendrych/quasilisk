@@ -3,6 +3,7 @@ from copy import deepcopy
 from dataclasses import replace
 from decimal import Decimal
 import json
+import re
 from pathlib import Path
 import signal
 import tempfile
@@ -28,6 +29,22 @@ def assessment():
 
 
 class JudgeContractTests(unittest.TestCase):
+    def test_nonblank_justification_works_with_search_and_provider_fullmatch(self):
+        schema = judge_schema("Evidence.")
+        pattern = schema["properties"]["justification"]["pattern"]
+        # Same nonblank language across provider matching implementations,
+        # including multiline explanations and Unicode whitespace.
+        for text in ("", " ", "\n\t", "\u2003", "x", "A complete reason.",
+                     "\nEvidence supports the inference.\n", "α\nβ", "\u2003理由\u2003"):
+            with self.subTest(text=text):
+                expected = any(not char.isspace() for char in text)
+                self.assertEqual(bool(re.search(pattern, text)), expected)
+                self.assertEqual(bool(re.fullmatch(pattern, text)), expected)
+                value = assessment()
+                value["justification"] = text
+                result = validate_judge_output(json.dumps(value), "Evidence.", schema=schema)
+                self.assertEqual(result.usable, expected, result.errors)
+
     def test_recorded_raw_negative_verdict_keeps_its_cap_after_reservation(self):
         fixtures = json.loads((ROOT / 'fixtures/judging/raw_verdict_cap.json').read_text())
         self.assertEqual(len(fixtures), 2)
