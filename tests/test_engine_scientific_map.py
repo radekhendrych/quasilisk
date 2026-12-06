@@ -210,7 +210,7 @@ class StructuredModeAndIdentityTests(unittest.TestCase):
                                     "status": "invalid",
                                     "reviewed_descriptors": None,
                                     "reason": "Fixture rejection.",
-                                 "procedure": {"assumption": "none", "assumption_quote": None, "direction": "forward", "novelty": "new"}}
+                                 "procedure": {"assumption": "none", "assumption_evidence_id": None, "direction": "forward", "novelty": "new"}}
                             ]
                         }
                     ),

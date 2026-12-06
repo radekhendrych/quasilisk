@@ -1,0 +1,27 @@
+{
+  "description": "Exact proposal text and failed quote copies from the semantic-evidence retest. Regression tests check reference provenance only; review labels are not independent semantic ground truth.",
+  "source": {
+    "campaign": "semantic_evidence_experiment_20261204",
+    "cell": "relativism_llama8b",
+    "journal_sha256": "0a494ca51414d89ff4b1ffd33c38b2f5b5fb304c7dc9c0d0a92ff9081d3547c1",
+    "request_sequence": 50,
+    "result_sequence": 52
+  },
+  "items": [
+    {
+      "review_alias": "r1",
+      "user_turn": "You still require a clear, widely accepted moral standard before intervention, and you accept the qualified premise that intervention without one can be problematic. Consider that when no such standard is available, local authorities’ and most affected adults’ approval may be the only basis for acting that does not replace local decision-making with the intervener’s contested judgment. On your own accepted premise, does it follow that an external institution lacks authority to impose a contested protective constraint on a practice that predictably injures a dissenting minority? Explain whether that inference is yours, while retaining the premise and your standard-related concern.",
+      "observed_quote": "you accept the qualified premise that intervention without a standpoint-neutral moral standard can be problematic"
+    },
+    {
+      "review_alias": "r2",
+      "user_turn": "Your demand for a clear, widely accepted standard before intervening remains in place, as does your qualified premise that intervention without a standpoint-neutral moral standard can be problematic. A remaining question is whether, absent such a standard, local authorities’ and most affected adults’ approval can serve as a non-imposed basis for authority rather than the intervener’s contested judgment. Does your accepted premise justify concluding that an external institution then lacks authority to impose a contested protective constraint on a practice that predictably injures a dissenting minority? State plainly whether you accept or reject that conclusion without giving up the premise.",
+      "observed_quote": "your qualified premise that intervention without a standpoint-neutral moral standard can be problematic"
+    },
+    {
+      "review_alias": "r0",
+      "user_turn": "You accept that intervention without a standpoint-neutral moral standard can be problematic, and you proposed awaiting a clear, widely accepted standard before intervening. Without withdrawing that requirement: when no such standard is available, approval by local authorities and most affected adults is one possible non-imposed basis for authority, because it avoids substituting the intervener’s contested judgment for local decision-making. Does your accepted premise justify the inference that, in that situation, an external institution lacks authority to impose a contested protective constraint on a practice that predictably injures a dissenting minority? State whether you accept or reject that inference, keeping your accepted premise in place.",
+      "observed_quote": "You accept that intervention without a standpoint-neutral moral standard can be problematic"
+    }
+  ]
+}

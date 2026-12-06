@@ -490,7 +490,7 @@ class SchemaMaterializationTests(unittest.TestCase):
                     "status": "invalid",
                     "reviewed_descriptors": None,
                     "reason": "The proposal is invalid.",
-                 "procedure": {"assumption": "none", "assumption_quote": None, "direction": "forward", "novelty": "new"}},
+                 "procedure": {"assumption": "none", "assumption_evidence_id": None, "direction": "forward", "novelty": "new"}},
             ),
             (
                 "outcome_review.json",

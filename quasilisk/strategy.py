@@ -1060,7 +1060,7 @@ def validate_selector_fixture_semantics(
                                 else expected["reviewed_descriptors"]
                             ),
                             "reason": "Checked-in selector fixture expectation.",
-                            "procedure": {"assumption": "none", "assumption_quote": None, "direction": "forward", "novelty": "new"},
+                            "procedure": {"assumption": "none", "assumption_evidence_id": None, "direction": "forward", "novelty": "new"},
                         }
                     ]
                 },

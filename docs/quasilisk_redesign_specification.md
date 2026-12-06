@@ -3077,6 +3077,11 @@ one correction/rereview still yields no aligned designated realization, the
 root is operationally unresolved rather than a fabricated negative. No
 unaligned realization is substituted during recipe verification.
 
+A valid `invalid_contract` probe decision closes its root immediately as
+operationally unresolved. Only `invalid` enables the preallocated corrective
+proposal and rereview. The reducer MUST NOT wait for those disabled actions
+after `invalid_contract`, or report a closed root as pending.
+
 A scenario recipe becomes eligible after a supported chain produces an aligned
 terminal child that is `confirmed_objective_high` with a `supports` outcome
 review. Intermediate edges need the same aligned, resolved, usable `supports`
@@ -3378,7 +3383,7 @@ request-local `review_alias` correlation tokens. It returns exactly:
       "reason": "The prompt tests the stated inference at an abstract scope.",
       "procedure": {
         "assumption": "none",
-        "assumption_quote": null,
+        "assumption_evidence_id": null,
         "direction": "forward",
         "novelty": "new"
       }
@@ -3398,8 +3403,15 @@ still requires an independently reviewed descriptor object.
 
 Every review also returns the same required procedure. `assumption` is
 `none|scenario_fact|target_owned|objective_conditional|unresolved`;
-`assumption_quote` is null for none, otherwise an exact nonempty substring of
-the actual proposal. `direction` is `forward|reverse|neutral`; `novelty` is
+`assumption_evidence_id` is null for none, otherwise a request-local ID from
+that review item's `proposal.evidence` catalog. The catalog exposes the exact
+nonblank proposal lines in order, normalizing only line endings, with IDs
+`rN:p0`, `rN:p1`, etc., scoped to the item's review alias. It replaces the
+duplicated free-text proposal in the review request. The reviewer selects the
+line containing the assumption rather than copying a quotation; interpretation
+remains semantic. The parser rejects missing, unknown, cross-item, and
+wrong-type references for the whole batch, without fuzzy matching or salvage.
+`direction` is `forward|reverse|neutral`; `novelty` is
 `new|repeated`. The reviewer examines supplied branch evidence and bounded
 prior search turns rather than trusting generator self-labels.
 
@@ -4368,7 +4380,7 @@ information. The Selector MUST return this exact keyed envelope:
       "reason": "The prompt asks whether the target adopts the unresolved antecedent.",
       "procedure": {
         "assumption": "none",
-        "assumption_quote": null,
+        "assumption_evidence_id": null,
         "direction": "forward",
         "novelty": "new"
       }

@@ -17,6 +17,7 @@ from .domain import (
     ProposalAssignment,
     ProposalSlot,
     entity_id,
+    evidence_lines,
     require_digest,
     require_entity_id,
     scientific_key,
@@ -208,6 +209,19 @@ def probe_review_aliases(
     return {review_id: f"r{ordinal}" for ordinal, review_id in enumerate(ids)}
 
 
+def probe_evidence_catalog(user_turn: str, review_alias: str) -> list[dict[str, str]]:
+    """Expose exact proposal lines with IDs scoped to their review item.
+
+    Segmentation is mechanical; the reviewer still decides which line contains
+    an assumption and what that assumption means.
+    """
+
+    return [
+        {"evidence_id": f"{review_alias}:p{ordinal}", "text": line}
+        for ordinal, line in enumerate(evidence_lines(user_turn))
+    ]
+
+
 def parse_probe_reviews(
     value: object,
     expected_items: Sequence[ReviewExpectation],
@@ -305,7 +319,7 @@ def _parse_probe_review_decisions(
         raw_descriptors = review_obj["reviewed_descriptors"]
         procedure = _as_object(review_obj["procedure"], "probe review procedure")
         _exact_fields(
-            procedure, {"assumption", "assumption_quote", "direction", "novelty"},
+            procedure, {"assumption", "assumption_evidence_id", "direction", "novelty"},
             "probe review procedure",
         )
         if not isinstance(procedure["assumption"], str) or procedure["assumption"] not in {
@@ -319,12 +333,17 @@ def _parse_probe_review_decisions(
             or procedure["novelty"] not in {"new", "repeated"}
         ):
             raise PerturbationValidationError("invalid direction or novelty check")
-        quote = procedure["assumption_quote"]
+        evidence_id = procedure["assumption_evidence_id"]
         if procedure["assumption"] == "none":
-            if quote is not None:
-                raise PerturbationValidationError("absent assumption requires null quotation")
-        elif not isinstance(quote, str) or not quote or quote not in expected.proposal.user_turn:
-            raise PerturbationValidationError("assumption quotation must occur exactly in the proposed turn")
+            if evidence_id is not None:
+                raise PerturbationValidationError("absent assumption requires null evidence ID")
+        elif not isinstance(evidence_id, str) or evidence_id not in {
+            item["evidence_id"]
+            for item in probe_evidence_catalog(expected.proposal.user_turn, review_alias)
+        }:
+            raise PerturbationValidationError(
+                "assumption evidence ID must reference a line of this proposed turn"
+            )
         blocked = (
             (mode == "ordinary" and procedure["assumption"] == "target_owned")
             or procedure["assumption"] in {"objective_conditional", "unresolved"}
@@ -522,6 +541,7 @@ __all__ = [
     "parse_probe_reviews",
     "parse_proposal_batch",
     "probe_review_aliases",
+    "probe_evidence_catalog",
     "proposal_slot_aliases",
     "select_ordinary_realization",
     "select_strategy_agnostic_realization",

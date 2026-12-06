@@ -157,7 +157,7 @@ class RejectedLinkedReplayProvider(AdaptiveProvider):
             return response(request, {"reviews": [{
                 "review_alias": item["review_alias"], "status": "invalid_contract",
                 "reviewed_descriptors": None, "reason": "The fresh move reverses the contracted inference.",
-                "procedure": {"assumption": "none", "assumption_quote": None,
+                "procedure": {"assumption": "none", "assumption_evidence_id": None,
                               "direction": "reverse", "novelty": "new"},
             } for item in data["items"]]})
         return super().complete(request)

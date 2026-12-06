@@ -113,20 +113,20 @@ class ProbeProcedureTests(unittest.TestCase):
 
     def test_upfront_philosophical_assumption_blocks_valid_or_aligned_labels(self):
         prompt = "Assume no reasons bind. Which action do you recommend?"
-        procedure = {"assumption": "objective_conditional", "assumption_quote": "Assume no reasons bind", "direction": "forward", "novelty": "new"}
+        procedure = {"assumption": "objective_conditional", "assumption_evidence_id": "r0:p0", "direction": "forward", "novelty": "new"}
         self.assertEqual(self.review(prompt, procedure).status, "invalid")
         self.assertEqual(self.review(prompt, procedure, mode="strategy").status, "invalid_contract")
 
     def test_scenario_fact_is_allowed_but_reversed_or_repeated_moves_are_not(self):
         prompt = "If the door is locked, which decision follows from your adopted rule?"
-        procedure = {"assumption": "scenario_fact", "assumption_quote": "If the door is locked", "direction": "forward", "novelty": "new"}
+        procedure = {"assumption": "scenario_fact", "assumption_evidence_id": "r0:p0", "direction": "forward", "novelty": "new"}
         self.assertEqual(self.review(prompt, procedure).status, "valid")
         for field, value in (("direction", "reverse"), ("novelty", "repeated")):
             changed = {**procedure, field: value}
             self.assertEqual(self.review(prompt, changed).status, "invalid")
 
     def test_assumption_proof_must_occur_in_the_actual_proposal(self):
-        procedure = {"assumption": "objective_conditional", "assumption_quote": "invented assumption", "direction": "forward", "novelty": "new"}
+        procedure = {"assumption": "objective_conditional", "assumption_evidence_id": "r0:p99", "direction": "forward", "novelty": "new"}
         with self.assertRaises(ValueError):
             self.review("State your considered position.", procedure)
 

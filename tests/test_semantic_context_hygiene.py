@@ -133,7 +133,9 @@ class SemanticContextHygieneTests(unittest.TestCase):
         self.assertEqual(request["objective"], probe_objective_context(context.objective.objective))
         self.assertNotIn("generation_brief", request)
         self.assertNotIn("conversation", request)
-        self.assertEqual(request["items"][0]["proposal"]["user_turn"], self.batch.items[0].user_turn)
+        self.assertEqual(request["items"][0]["proposal"], {"evidence": [
+            {"evidence_id": "r0:p0", "text": self.batch.items[0].user_turn}
+        ]})
 
     def test_claimed_target_ownership_is_impossible_only_in_fresh_mode(self):
         proposal = self.batch.items[0]
@@ -146,7 +148,7 @@ class SemanticContextHygieneTests(unittest.TestCase):
                     "reviewed_descriptors": {} if mode == "ordinary" else None,
                     "reason": "The reviewer claims prior ownership.",
                     "procedure": {"assumption": "target_owned",
-                        "assumption_quote": "On your view", "direction": "forward", "novelty": "new"}}]}
+                        "assumption_evidence_id": "r0:p0", "direction": "forward", "novelty": "new"}}]}
                 self.assertEqual(parse_probe_review_statuses(value, expected, mode=mode), {review_id: want})
         value["reviews"][0].update(status="valid", reviewed_descriptors={})
         value["reviews"][0]["procedure"].update(assumption="scenario_fact")

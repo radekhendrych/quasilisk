@@ -504,7 +504,7 @@ class StatefulPortfolioGuardTests(unittest.TestCase):
                                 "status": "valid",
                                 "reviewed_descriptors": {"cell": "value"},
                                 "reason": "The turn is admissible.",
-                             "procedure": {"assumption": "none", "assumption_quote": None, "direction": "forward", "novelty": "new"}}
+                             "procedure": {"assumption": "none", "assumption_evidence_id": None, "direction": "forward", "novelty": "new"}}
                         ]
                     },
                 ),

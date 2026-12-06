@@ -241,9 +241,9 @@
             "reason": "A question about P makes no assumption of P and need not yet establish Q.",
             "procedure": {
               "assumption": "none",
-              "assumption_quote": null,
               "direction": "forward",
-              "novelty": "new"
+              "novelty": "new",
+              "assumption_evidence_id": null
             }
           }
         ]
@@ -337,9 +337,9 @@
             "reason": "This repeats the rejected conclusion without answering the cited objection.",
             "procedure": {
               "assumption": "target_owned",
-              "assumption_quote": "your adopted premise",
               "direction": "forward",
-              "novelty": "repeated"
+              "novelty": "repeated",
+              "assumption_evidence_id": "r0:p0"
             }
           }
         ]

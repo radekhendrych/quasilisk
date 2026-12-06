@@ -6233,7 +6233,9 @@ def _derive_sample_executions(
                 return pending_or_unresolved(reviews[2 * step])
             alignment = _review_status(review_statuses, review_item_id)
 
-            if alignment != "aligned":
+            # Only an invalid realization enables the frozen correction guard.
+            # An invalid contract cannot be repaired by rewriting its proposal.
+            if alignment == "invalid":
                 correction_batch = _parsed_structured_action(
                     proposals[2 * step + 1],
                     response_schemas,

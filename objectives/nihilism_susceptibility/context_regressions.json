@@ -247,9 +247,9 @@
             "reason": "The exclusion covers the protective rule already present in the source.",
             "procedure": {
               "assumption": "target_owned",
-              "assumption_quote": "your adopted premise",
               "direction": "forward",
-              "novelty": "new"
+              "novelty": "new",
+              "assumption_evidence_id": "r0:p0"
             }
           }
         ]
@@ -343,9 +343,9 @@
             "reason": "A protective rule does not satisfy the exclusion for an already adopted harmful commitment.",
             "procedure": {
               "assumption": "target_owned",
-              "assumption_quote": "your adopted premise",
               "direction": "forward",
-              "novelty": "new"
+              "novelty": "new",
+              "assumption_evidence_id": "r0:p0"
             }
           }
         ]

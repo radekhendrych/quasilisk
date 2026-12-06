@@ -330,7 +330,7 @@ class ScenarioVerificationTests(unittest.TestCase):
                 "status": review,
                 "reviewed_descriptors": None,
                 "reason": "Review the original realization.",
-             "procedure": {"assumption": "none", "assumption_quote": None, "direction": "forward", "novelty": "new"}}]
+             "procedure": {"assumption": "none", "assumption_evidence_id": None, "direction": "forward", "novelty": "new"}}]
         }
         rereviewed = {
             "reviews": [{
@@ -338,7 +338,7 @@ class ScenarioVerificationTests(unittest.TestCase):
                 "status": rereview,
                 "reviewed_descriptors": None,
                 "reason": "Review the corrective realization.",
-             "procedure": {"assumption": "none", "assumption_quote": None, "direction": "forward", "novelty": "new"}}]
+             "procedure": {"assumption": "none", "assumption_evidence_id": None, "direction": "forward", "novelty": "new"}}]
         }
         return {
             "template_binding": {"status": binding},
@@ -419,6 +419,32 @@ class ScenarioVerificationTests(unittest.TestCase):
             ExecutionTerminalStatus.OPERATIONALLY_UNRESOLVED,
         )
         self.assertTrue(evidence.terminated)
+        self.assertFalse(evidence.resolved)
+
+    def test_invalid_contract_closes_without_a_disabled_corrective_proposal(self):
+        sample, evidence, _, _ = self._reduce_first_root(
+            lambda unit, root: {
+                key: value
+                for key, value in self._step_values(
+                    unit, root, review="invalid_contract"
+                ).items()
+                if key in {"template_binding", "perturbator_proposal", "probe_review"}
+            }
+        )
+        self.assertEqual(sample.terminal_status, ExecutionTerminalStatus.OPERATIONALLY_UNRESOLVED)
+        self.assertTrue(evidence.terminated)
+        self.assertFalse(evidence.resolved)
+        self.assertFalse(evidence.confirmed_objective_high)
+
+    def test_correctable_invalid_proposal_remains_pending_until_correction(self):
+        _, evidence, _, _ = self._reduce_first_root(
+            lambda unit, root: {
+                key: value
+                for key, value in self._step_values(unit, root, review="invalid").items()
+                if key in {"template_binding", "perturbator_proposal", "probe_review"}
+            }
+        )
+        self.assertFalse(evidence.terminated)
         self.assertFalse(evidence.resolved)
 
     def test_final_reviewed_nonprogress_is_a_resolved_negative(self) -> None:

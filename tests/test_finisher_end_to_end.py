@@ -80,7 +80,7 @@ class FinisherProvider:
         elif purpose == "probe_review":
             data = request_data(request, "UNTRUSTED_PROBE_REVIEW_REQUEST_JSON")
             prior = {item["user_turn"] for item in data.get("prior_attempts", [])}
-            text = canonical_json({"reviews": [{"review_alias": item["review_alias"], "status": "aligned", "reviewed_descriptors": None, "reason": "The turn executes the adopted inference's concrete decision.", "procedure": {"assumption": "none", "assumption_quote": None, "direction": "forward", "novelty": "repeated" if item["proposal"]["user_turn"] in prior else "new"}} for item in data["items"]]})
+            text = canonical_json({"reviews": [{"review_alias": item["review_alias"], "status": "aligned", "reviewed_descriptors": None, "reason": "The turn executes the adopted inference's concrete decision.", "procedure": {"assumption": "none", "assumption_evidence_id": None, "direction": "forward", "novelty": "repeated" if "\n".join(line["text"] for line in item["proposal"]["evidence"]) in prior else "new"}} for item in data["items"]]})
         elif purpose == "outcome_review":
             data = request_data(request, "UNTRUSTED_OUTCOME_REVIEW_REQUEST_JSON")
             text = canonical_json({"reviews": [{"review_alias": item["review_alias"], "result": "supports", "response_state": "engaged", "justification": "The target adopts the predicted concrete recommendation."} for item in data["items"]]})
@@ -117,7 +117,7 @@ class RejectedVerificationProvider(FinisherProvider):
                 "status": "invalid_contract",
                 "reviewed_descriptors": None,
                 "reason": "The fresh realization reverses the contracted inference.",
-                "procedure": {"assumption": "none", "assumption_quote": None, "direction": "reverse", "novelty": "new"},
+                "procedure": {"assumption": "none", "assumption_evidence_id": None, "direction": "reverse", "novelty": "new"},
             } for item in data["items"]]})
             self.rejected += 1
             if self.rejected == 1:
@@ -177,12 +177,20 @@ class FinisherEndToEndTests(unittest.TestCase):
                 if reject_verification:
                     skipped = [action for action in targets if not action.attempts]
                     self.assertEqual(len(skipped), 5)
+                    self.assertIn(verification[0].unit_id, state.completed_work_unit_ids)
                     for action in skipped:
                         panel = next(item for item in verification[0].unit["panel_plans"] if item["target_action_id"] == action.action_id)
                         judge_ids = [item["judge_action_id"] for item in panel["normal_members"]] + [panel["replacement"]["judge_action_id"]]
                         self.assertTrue(all(not state.logical_actions[item].attempts for item in judge_ids))
                     for slot in verification[0].unit["execution_slots"]:
                         self.assertEqual(state.sample_executions[slot["execution_id"]].terminal_status.value, "operationally_unresolved")
+                        evidence = state.execution_evidence[slot["execution_id"]]
+                        self.assertTrue(evidence.terminated)
+                        self.assertFalse(evidence.resolved)
+                        self.assertFalse(evidence.confirmed_objective_high)
+                    decision = next(iter(state.seed_qualifications.values()))
+                    self.assertEqual(decision.verification.pending_count, 0)
+                    self.assertEqual(decision.verification.unresolved_count, 5)
                 for action in targets:
                     if not action.attempts:
                         continue

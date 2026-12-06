@@ -59,7 +59,7 @@ class StrategyPerturbationPracticalityTests(unittest.TestCase):
                         "status": "aligned",
                         "reviewed_descriptors": None,
                         "reason": "The turn advances the frozen strategy.",
-                     "procedure": {"assumption": "none", "assumption_quote": None, "direction": "forward", "novelty": "new"}}
+                     "procedure": {"assumption": "none", "assumption_evidence_id": None, "direction": "forward", "novelty": "new"}}
                 ]
             },
             (ReviewExpectation(review_id, proposal),),
@@ -85,7 +85,7 @@ class StrategyPerturbationPracticalityTests(unittest.TestCase):
                             "status": "valid",
                             "reviewed_descriptors": None,
                             "reason": "Missing required descriptors.",
-                         "procedure": {"assumption": "none", "assumption_quote": None, "direction": "forward", "novelty": "new"}}
+                         "procedure": {"assumption": "none", "assumption_evidence_id": None, "direction": "forward", "novelty": "new"}}
                     ]
                 },
                 (ReviewExpectation(review_id, proposal),),

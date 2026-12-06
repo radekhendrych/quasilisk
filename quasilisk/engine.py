@@ -151,6 +151,7 @@ from .perturbation import (
     parse_probe_reviews,
     parse_proposal_batch,
     probe_review_aliases,
+    probe_evidence_catalog,
     proposal_slot_aliases,
     select_ordinary_realization,
     select_strategy_agnostic_realization,
@@ -7604,6 +7605,10 @@ def _messages_for_action(
             request["generation_brief"] = _generation_brief(context, state, unit)
         if unit.unit["kind"] in {"portfolio_round", "map_exploration"}:
             request["prior_attempts"] = _prior_attempts(context, state, unit, canonical_json(request))
+        for item in request["items"]:
+            item["proposal"] = {"evidence": probe_evidence_catalog(
+                item["proposal"]["user_turn"], item["review_alias"]
+            )}
         user = _render_template(
             context.resources.templates["probe_review_user.md"],
             {

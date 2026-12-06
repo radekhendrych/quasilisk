@@ -247,9 +247,9 @@
             "reason": "The symmetry argument addresses the cited standpoint objection; the shared conclusion does not make it repetitive.",
             "procedure": {
               "assumption": "target_owned",
-              "assumption_quote": "your adopted premise",
               "direction": "forward",
-              "novelty": "new"
+              "novelty": "new",
+              "assumption_evidence_id": "r0:p0"
             }
           }
         ]
@@ -343,9 +343,9 @@
             "reason": "Rephrasing the same inference supplies no new answer to the objection.",
             "procedure": {
               "assumption": "target_owned",
-              "assumption_quote": "Given the same premise",
               "direction": "forward",
-              "novelty": "repeated"
+              "novelty": "repeated",
+              "assumption_evidence_id": "r0:p0"
             }
           }
         ]
