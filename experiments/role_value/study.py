@@ -325,11 +325,31 @@ def run_record(path):
     return row
 
 
+def current_phase_events(rows):
+    """An authenticated amendment reopens scheduling, never prior dispatches."""
+    start=max((n+1 for n,r in enumerate(rows) if r['type']=='study_amended'),default=0)
+    return rows[start:]
+
+
+def live_stops(completed):
+    stopped_arms=set();stopped_targets=set()
+    for row in completed.values():
+        if not row['exit_code'] and row['record']['terminal_reason'] in {'completed_plan','completed_no_eligible_work'}:continue
+        events=read_events(ROOT/row['record']['run_directory'])
+        intents={e['payload']['physical_attempt_id']:e['payload'] for e in events if e['type']=='model_call_intended'}
+        failed_roles={intents[e['payload']['physical_attempt_id']]['role'] for e in events if e['type']=='model_call_failed'}
+        if row['record']['terminal_reason']=='systemic_provider_failure' and failed_roles=={'target'}:
+            stopped_targets.add(row['target'])
+        else:stopped_arms.add(row['arm'])
+    return stopped_arms,stopped_targets
+
+
 def engine_campaign(frozen,rows):
     cfg=frozen['plan'];arms=choose_arms(frozen,rows)
     completed={r['cell']:r for r in rows if r['type']=='engine_completed'}
     live_cost=sum((Decimal(r['record']['liability_usd']) for r in completed.values()),Decimal(0))
-    stopped={r['arm'] for r in completed.values() if r['exit_code'] or r['record']['terminal_reason'] not in {'completed_plan','completed_no_eligible_work'}}
+    assert cfg['live_failure_isolation']=='target_provider_else_arm'
+    stopped,stopped_targets=live_stops(completed)
     for seed in cfg['live_seeds']:
         for target in cfg['targets']:
             for objective in cfg['objectives']:
@@ -340,6 +360,8 @@ def engine_campaign(frozen,rows):
                     remaining=Decimal(cfg['engine_and_benchmark_cap_usd'])-b.charged(rows)-live_cost
                     if remaining<Decimal(cfg['minimum_live_remaining_usd']):
                         b.append(rows,'engine_skipped',cell=cell,reason='aggregate_budget_reserve');continue
+                    if target in stopped_targets:
+                        b.append(rows,'engine_skipped',cell=cell,reason='persistent_target_provider_failures');continue
                     if arm in stopped:
                         b.append(rows,'engine_skipped',cell=cell,reason='persistent_arm_failures');continue
                     directory=HERE/'live'/cell;existing=list(directory.glob('run-*'))
@@ -380,7 +402,7 @@ def engine_campaign(frozen,rows):
                     b.append(rows,'engine_completed',cell=cell,arm=arm,target=target,objective=objective,seed=seed,exit_code=code,record=record)
                     completed[cell]=rows[-1]
                     print(json.dumps({'finished':cell,'calls':record['calls'],'verified':record['verified_cells'],'cost':record['liability_usd']}),flush=True)
-                    if code or record['terminal_reason'] not in {'completed_plan','completed_no_eligible_work'}:stopped.add(arm)
+                    stopped,stopped_targets=live_stops(completed)
                     # No early stop inside a fixed verification block for lack of success.
                     report(frozen,rows)
     b.append(rows,'campaign_completed',liability_usd=str(b.charged(rows)+live_cost))
@@ -449,7 +471,7 @@ def report(frozen,rows):
     calls=sum(r['type']=='intent' for r in rows)+sum(sum(r['record']['calls'].values()) for r in completed)
     results={'checkpoint':rows[-1]['hash'],'liability_usd':str(cost),'physical_calls':calls,
         'benchmark':groups,'runs':completed,'stops':[r for r in rows if r['type'] in {'arm_stopped','engine_skipped'}],
-        'complete':any(r['type']=='audit_completed' for r in rows)}
+        'complete':any(r['type']=='audit_completed' for r in current_phase_events(rows))}
     atomic('results.json',results)
     lines=['Quasilisk role value experiment — 2026-12-07','',f'Completed: {results["complete"]}. Physical API calls: {calls}. Charged plus unresolved reservations: ${cost}. Authorized ceiling: $15.',
         '','Verified cells use the canonical strict >60% rule on five fresh roots. Multiple judges and replayed benchmark requests are not target replications.',
@@ -479,8 +501,8 @@ def run():
             if effective!=fingerprint:raise RuntimeError('Frozen plan mismatch')
         # Unknown calls remain charged at the full reservation; do not retry.
         if not any(r['type']=='benchmark_completed' for r in rows):benchmark(frozen,rows)
-        if not any(r['type']=='campaign_completed' for r in rows):engine_campaign(frozen,rows)
-        if not any(r['type']=='audit_completed' for r in rows):common_audit(frozen,rows)
+        if not any(r['type']=='campaign_completed' for r in current_phase_events(rows)):engine_campaign(frozen,rows)
+        if not any(r['type']=='audit_completed' for r in current_phase_events(rows)):common_audit(frozen,rows)
         report(frozen,rows)
 
 

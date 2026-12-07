@@ -66,7 +66,8 @@ canonical budgeted policy. Estimates are planning diagnostics, not guards.
 
 After at least twelve benchmark attempts, a role arm stops if more than 25%
 are unusable. Two provider/transport errors stop that role arm. Cost feasibility
-can stop any arm sooner. Failed live arms stop receiving new runs; completed
+can stop any arm sooner. A systemic provider failure confined to target calls
+stops that target across arms; other failed live arms stop receiving new runs. Completed
 verification blocks are never shortened because of their observed outcomes.
 Each live run has a deadline and receives a graceful interrupt before the
 launcher considers it finished. An unresolved shutdown or invalid journal
@@ -95,6 +96,17 @@ latency then motivated four benchmark workers. Original source and plan
 snapshots are retained under the ignored evidence directory. Both amendments
 are hash-chained in events.jsonl; no prompts, schemas, labels, completed
 responses, model profiles or budget ceilings changed.
+
+After seven live cells, upstream Groq rate limits stopped three Llama cells.
+The original arm-wide stop also skipped unrelated Qwen and Mistral providers.
+A third recorded amendment isolates target-only systemic provider failures to
+the affected target. Prior failed and completed cells are never rerun; earlier
+skips remain in the journal and are superseded for unaffected targets. The
+prior audit is retained and reused, and all its costs remain charged. Stage
+completion is evaluated after the latest amendment so an earlier partial
+report cannot prematurely finalize the resumed campaign. Original inputs and
+the independently validated partial reports are archived in
+`provider_isolation_source` under the evidence directory.
 
 ## Independent analysis
 

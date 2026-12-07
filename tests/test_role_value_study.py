@@ -15,6 +15,24 @@ s=importlib.util.module_from_spec(spec);spec.loader.exec_module(s)
 
 
 class RoleValueStudyTests(unittest.TestCase):
+    def test_target_provider_failure_does_not_disable_unrelated_target_arms(self):
+        rows={'a':{'arm':'baseline','target':'llama','exit_code':4,'record':{
+            'terminal_reason':'systemic_provider_failure','run_directory':'unused'}}}
+        events=[{'type':'model_call_intended','payload':{'physical_attempt_id':'a','role':'target'}},
+                {'type':'model_call_failed','payload':{'physical_attempt_id':'a'}}]
+        with patch.object(s,'read_events',return_value=events):
+            self.assertEqual(s.live_stops(rows),(set(),{'llama'}))
+            events[0]['payload']['role']='judge'
+            self.assertEqual(s.live_stops(rows),({'baseline'},set()))
+
+    def test_amendment_reopens_stages_without_removing_prior_evidence(self):
+        rows=[{'type':'benchmark_completed'},{'type':'campaign_completed'},
+              {'type':'audit_completed'},{'type':'study_amended'}]
+        self.assertEqual(s.current_phase_events(rows),[])
+        rows.append({'type':'engine_completed'})
+        self.assertEqual(s.current_phase_events(rows),[{'type':'engine_completed'}])
+        self.assertTrue(any(r['type']=='benchmark_completed' for r in rows))
+
     def test_pending_reservation_waits_for_receipt_instead_of_stopping_arm(self):
         class Pool:
             def __init__(self,**kwargs):pass
