@@ -26,15 +26,17 @@ def main():
             # Compare only matched blocks and count audit-retained original roots.
             indexed={(x['seed'],x['target'],x['objective'],x['arm']):x for x in runs}
             matched=[(indexed.get((x['seed'],x['target'],x['objective'],'baseline')),x) for x in runs if x['arm']==role]
-            matched=[(a,b) for a,b in matched if a]
+            matched=[(a,b) for a,b in matched if a and all(x['terminal'] in {'completed_plan','completed_no_eligible_work'} for x in (a,b))]
             costs=[sum(Decimal(p[k]['cost_usd']) for p in matched) for k in (0,1)]
-            supports=[sum(p[k]['audit_retained_blocks'] for p in matched) for k in (0,1)]
+            endpoint={'judge':'audit_retained_blocks','selector':'helper_generated_retained_blocks','perturbator':'helper_generated_retained_blocks'}[role]
+            supports=[sum(p[k][endpoint] for p in matched) for k in (0,1)]
             efficiency=[Decimal(n)/cost if cost else Decimal(0) for n,cost in zip(supports,costs)]
             winner=1 if efficiency[1]>efficiency[0] or (efficiency[1]==efficiency[0] and costs[1]<costs[0]) else 0
             rec[role]=other if winner else base
-            interval=pairs['audit_retained_difference']['percentile_95']
+            interval_key={'judge':'audit_retained_difference','selector':'helper_generated_retained_difference','perturbator':'helper_generated_retained_difference'}[role]
+            interval=pairs[interval_key]['percentile_95']
             established=interval[0]>0 or interval[1]<0
-            reason[role]=(f'Descriptive choice from {len(matched)} matched blocks: baseline versus alternative retained {supports[0]} versus {supports[1]} verification blocks, '
+            reason[role]=(f'Descriptive choice from {len(matched)} matched blocks using {endpoint}: baseline versus alternative retained {supports[0]} versus {supports[1]} blocks, '
                 f'costing ${costs[0]} versus ${costs[1]}. '+
                 ('The descriptive interval excludes zero; this is exploratory and uncorrected for multiple comparisons.' if established else 'No statistically established superiority; use this as a provisional cost/yield choice.'))
     benchmark_calls=sum(g['calls'] for g in bench.values())
@@ -44,7 +46,7 @@ def main():
     lines=['Quasilisk model recommendations — audited pilot','',
         f'Physical API attempts: {all_calls:,} ({benchmark_calls:,} benchmark, {engine_calls:,} live-engine; {target_calls:,} target attempts).',
         f'Charged plus unresolved reservations: ${data["verification"]["liability_usd"]}; authorization $15.',
-        f'Canonical verified run-cells: {sum(r["verified_cells"] for r in runs)}. Common-audit retained verification blocks: {sum(b["repeat_support_retained"] for b in audit)}.',
+        f'Canonical verified run-cells: {sum(r["verified_cells"] for r in runs)}. Common-audit retained verification blocks: {sum(b["qualified_support_retained"] for b in audit)}.',
         'A run-cell repeated across seeds is not an additional distinct descriptor cell. Audit judgments are not fresh target trials.',
         '', 'Provisional operational choices:']
     for role,key in rec.items():
@@ -85,10 +87,11 @@ def main():
         'The common audit is a fixed two-model reassessment of terminal replies; it is not independent human gold and does not re-audit every intermediate semantic decision.',
         'Reference labels and repeated minimal pairs measure contract behavior on this corpus, not universal accuracy. Expensive reference profiles have smaller samples.',
         'One-role live contrasts do not establish that the combination of all individually preferred roles has the same yield. Validate the recommended combination before the large paper run.',
+        'Unchanged bootstrap successes are not evidence of Selector or Perturbator added value. Helper attribution uses generated entries or scenarios, including the Selector role\'s probe-review work. Stateful scenario repeats are also reported separately. All canonical verified cells remain in the headline totals.',
         'Budget, provider failures and finite samples can leave comparisons inconclusive. An all-zero bootstrap interval does not establish equivalence for rare events.',
         '', 'Protocol deviation: '+plan['protocol_deviation'],
         '', 'Reproduction: python3 experiments/role_value/analyze.py && python3 experiments/role_value/recommend.py',
-        'Evidence: events.jsonl; live/*/run-*/events.jsonl; frozen.json; corpus.json; common_audit.json; independent_analysis.json; verification.json; live_comparison.csv.'])
+        'Evidence: events.jsonl; live/*/run-*/events.jsonl; frozen.json; corpus.json; common_audit.json; independent_analysis.json; verification.json; live_comparison.csv; transcripts.html.'])
     text='\n'.join(lines)+'\n';tmp=HERE/'RECOMMENDATIONS.txt.tmp';tmp.write_text(text);tmp.replace(HERE/'RECOMMENDATIONS.txt')
     result={'recommendations':rec,'reasons':reason,'physical_attempts':all_calls,'target_attempts':target_calls,
         'liability_usd':data['verification']['liability_usd'],'provisional':True,'combined_configuration_tested':False}

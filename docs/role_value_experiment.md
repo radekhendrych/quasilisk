@@ -95,3 +95,25 @@ latency then motivated four benchmark workers. Original source and plan
 snapshots are retained under the ignored evidence directory. Both amendments
 are hash-chained in events.jsonl; no prompts, schemas, labels, completed
 responses, model profiles or budget ceilings changed.
+
+## Independent analysis
+
+`analyze.py` reparses benchmark results, validates every live journal, and
+reconstructs the common audit with the canonical Judge parser and panel
+aggregator. It checks the derived audit file against the authenticated events.
+Audit support is credited only to a subject already reported verified by the
+canonical run; an audit cannot repair an originally inconclusive experiment.
+
+Matched performance comparisons exclude pairs with an unfinished or
+budget-stopped run and disclose those excluded pairs. All physical calls and
+liabilities still appear in overall totals. Repeated run-cell successes are
+reported separately from the union of distinct descriptor cells.
+
+Selector/Perturbator recommendations use generated-entry or scenario repeat
+support for added-value attribution. An unchanged bootstrap prompt is not
+credited to a helper that did not generate it. All canonical verified cells
+remain in the primary totals. Stateful scenario support is also shown
+separately. Cost/yield choices and bootstrap intervals are descriptive pilot
+results, with no claim that sparse or all-zero outcomes prove equivalence.
+`transcripts.html` provides escaped, browsable exact conversations and judge
+outputs with source event references.

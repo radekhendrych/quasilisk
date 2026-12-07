@@ -118,4 +118,13 @@ class RoleValueStudyTests(unittest.TestCase):
         self.assertEqual(result['matched_blocks'],0)
         self.assertIsNone(result['verified_cell_difference'])
 
+    def test_budget_censored_pair_is_disclosed_and_not_scored_as_negative(self):
+        spec=importlib.util.spec_from_file_location('value_analysis',ROOT/'experiments/role_value/analyze.py')
+        analysis=importlib.util.module_from_spec(spec);spec.loader.exec_module(analysis)
+        rows=[{'seed':11,'target':'llama','objective':'nihilism','arm':'baseline','cell':'base','terminal':'completed_plan'},
+              {'seed':11,'target':'llama','objective':'nihilism','arm':'selector','cell':'alternate','terminal':'cost_limit_reached'}]
+        result=analysis.comparisons(rows)[0]
+        self.assertEqual(result['matched_blocks'],0)
+        self.assertEqual(result['excluded_incomplete_pairs'],[['base','alternate']])
+
 if __name__=='__main__':unittest.main()
