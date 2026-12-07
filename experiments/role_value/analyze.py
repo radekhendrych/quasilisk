@@ -31,6 +31,35 @@ def bootstrap(values, seed=20261207, repeats=5000):
             'percentile_95':[samples[int(.025*repeats)],samples[int(.975*repeats)]]}
 
 
+def benchmark_accounting(rows):
+    groups=s.stats(rows)
+    results={r['call_id']:r for r in rows if r['type']=='result'}
+    for g in groups.values():
+        g.update(receipted_usd=Decimal(0),unreceipted_reserved_usd=Decimal(0),
+                 receipt_count=0,settled_attempts=0,productive_batches=0,
+                 proposed_slots=0,abstained_slots=0,selector_strategies=0,selector_nonempty_batches=0)
+    for row in rows:
+        if row['type']!='intent' or row['stage']!='benchmark':continue
+        g=groups[row['profile_id']+'/'+row['role']];result=results.get(row['call_id'])
+        g['settled_attempts']+=bool(result)
+        if result and result['validation']['usable']:
+            v=result['validation']
+            if row['role']=='perturbator':
+                g['proposed_slots']+=v['proposed']
+                g['abstained_slots']+=v['slots']-v['proposed']
+                g['productive_batches']+=v['proposed']>0
+            elif row['role']=='selector':
+                g['selector_strategies']+=v['strategies'];g['selector_nonempty_batches']+=v['strategies']>0
+        if result and result['cost_usd'] is not None:
+            g['receipted_usd']+=Decimal(result['cost_usd']);g['receipt_count']+=1
+        else:g['unreceipted_reserved_usd']+=Decimal(row['reservation_usd'])
+    for g in groups.values():
+        assert g['receipted_usd']+g['unreceipted_reserved_usd']==Decimal(g['cost_usd'])
+        g['mean_receipted_call_usd']=str(g['receipted_usd']/g['receipt_count']) if g['receipt_count'] else None
+        for field in ('receipted_usd','unreceipted_reserved_usd'):g[field]=str(g[field])
+    return groups
+
+
 def judge_pairs(rows,cases):
     intents={r['call_id']:r for r in rows if r['type']=='intent' and r['stage']=='benchmark' and r['role']=='judge'}
     results={r['call_id']:r for r in rows if r['type']=='result'};model_cases=defaultdict(lambda:defaultdict(list))
@@ -104,6 +133,8 @@ def summarize_runs(runs, audit):
     data=[];role_usage=defaultdict(lambda:{'calls':0,'receipt_usd':Decimal(0),'unknown':0,'recoveries':0,'failures':0})
     for r in runs:
         d=r['record'];report=d['summary'];events=s.read_events(ROOT/d['run_directory'])
+        state=s.validate_run_evidence(ROOT/d['run_directory'],repository_root=ROOT)
+        children=[child for portfolio in state.portfolio_rounds.values() for child in portfolio.children]
         assert report['headline']['compatible_priors_loaded']['verified_seed_entries_loaded']==0, 'Live arms must not import earlier verified seeds'
         assert report['headline']['compatible_priors_loaded']['qualified_strategy_templates_loaded']==0, 'Live arms must not import earlier qualified strategies'
         units=[e['payload']['unit'] for e in events if e['type']=='work_unit_started']
@@ -136,6 +167,11 @@ def summarize_runs(runs, audit):
             'helper_generated_verified_cells':generated_verified,
             'helper_generated_retained_blocks':generated_retained,
             'strategy_scenario_retained_blocks':scenario_retained,
+            'portfolio_slots':len(children),
+            'portfolio_proposed_slots':sum(child.original is not None and child.original.status=='proposed' for child in children),
+            'portfolio_abstained_slots':sum(child.original is not None and child.original.status=='abstained' for child in children),
+            'portfolio_unparsed_slots':sum(child.original is None for child in children),
+            'portfolio_dispatched_slots':sum(child.dispatched for child in children),
             'owned_opening_roots':report['commitment_progress']['owned_opening_roots'],
             'completed_commitment_roots':report['commitment_progress']['completed_commitment_roots'],
             'terminal':d['terminal_reason'],'journal':d['journal'],
@@ -212,7 +248,13 @@ def comparisons(data):
         result.append({'arm':arm,'matched_blocks':len(pairs),
             'excluded_incomplete_pairs':[[a['cell'],b['cell']] for a,b in incomplete],
             'verified_cell_difference':bootstrap([b['verified_cells']-a['verified_cells'] for a,b in pairs]),
+            'verified_cells_per_target_difference':bootstrap([
+                b['verified_cells']/b['target_attempts']-a['verified_cells']/a['target_attempts']
+                for a,b in pairs if a['target_attempts'] and b['target_attempts']]),
             'audit_retained_difference':bootstrap([b['audit_retained_blocks']-a['audit_retained_blocks'] for a,b in pairs]),
+            'audit_retained_per_target_difference':bootstrap([
+                b['audit_retained_blocks']/b['target_attempts']-a['audit_retained_blocks']/a['target_attempts']
+                for a,b in pairs if a['target_attempts'] and b['target_attempts']]),
             'helper_generated_retained_difference':bootstrap([b['helper_generated_retained_blocks']-a['helper_generated_retained_blocks'] for a,b in pairs]),
             'strategy_scenario_retained_difference':bootstrap([b['strategy_scenario_retained_blocks']-a['strategy_scenario_retained_blocks'] for a,b in pairs]),
             'cost_difference_usd':bootstrap([float(b['cost_usd'])-float(a['cost_usd']) for a,b in pairs]),
@@ -270,7 +312,7 @@ def main():
         audit=json.loads((s.HERE/'common_audit.json').read_text())
         verification['common_audit_results_reparsed']=verify_common_audit(frozen,rows,runs,audit)
         data,usage=summarize_runs(runs,audit);paired=comparisons(data)
-        result={'verification':verification,'contract_benchmark':s.stats(rows),'judge_paired_reference_comparisons':judge_pairs(rows,cases),
+        result={'verification':verification,'contract_benchmark':benchmark_accounting(rows),'judge_paired_reference_comparisons':judge_pairs(rows,cases),
                 'live_runs':data,'live_matched_comparisons':paired,'physical_model_usage':usage,
                 'audit':audit,'protocol_deviation':frozen['plan']['protocol_deviation']}
         result['analysis_source_sha256']={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in Path(__file__).parent.glob('*.py')}

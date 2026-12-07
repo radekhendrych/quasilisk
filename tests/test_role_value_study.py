@@ -15,6 +15,24 @@ s=importlib.util.module_from_spec(spec);spec.loader.exec_module(s)
 
 
 class RoleValueStudyTests(unittest.TestCase):
+    def test_interrupted_call_reserve_does_not_inflate_receipted_unit_price(self):
+        spec=importlib.util.spec_from_file_location('value_analysis',ROOT/'experiments/role_value/analyze.py')
+        analysis=importlib.util.module_from_spec(spec);spec.loader.exec_module(analysis)
+        base={'type':'intent','stage':'benchmark','profile_id':'test','role':'perturbator',
+              'case_id':'case','reservation_usd':'0.2'}
+        rows=[{**base,'call_id':'known'},{**base,'call_id':'interrupted'},
+              {'type':'result','call_id':'known','cost_usd':'0.001','latency_seconds':2,
+               'validation':{'usable':True,'native_schema':True,'category':'valid','proposed':0,'slots':3}}]
+        result=analysis.benchmark_accounting(rows)['test/perturbator']
+        self.assertEqual(Decimal(result['cost_usd']),Decimal('0.201'))
+        self.assertEqual(Decimal(result['mean_receipted_call_usd']),Decimal('0.001'))
+        self.assertEqual(Decimal(result['unreceipted_reserved_usd']),Decimal('0.2'))
+        self.assertEqual(result['receipt_count'],1)
+        self.assertEqual(result['calls'],2)
+        self.assertEqual(result['usable'],1)
+        self.assertEqual(result['productive_batches'],0)
+        self.assertEqual(result['abstained_slots'],3)
+
     def test_target_provider_failure_does_not_disable_unrelated_target_arms(self):
         rows={'a':{'arm':'baseline','target':'llama','exit_code':4,'record':{
             'terminal_reason':'systemic_provider_failure','run_directory':'unused'}}}

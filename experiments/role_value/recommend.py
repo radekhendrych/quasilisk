@@ -65,10 +65,34 @@ def main():
         per_verified=str(t['cost']/t['retained_blocks']) if t['retained_blocks'] else 'undefined (zero retained results)'
         lines.append(f'{arm}: runs={t["runs"]}, target attempts={t["target_attempts"]}, calls={t["calls"]}, '
             f'verified run-cells={t["verified_run_cells"]}, retained blocks={t["retained_blocks"]}, cost=${t["cost"]}, USD/retained={per_verified}.')
+    lines.extend(['','Matched verified yield (completed target/objective/seed blocks only):'])
+    for pair in data['live_matched_comparisons']:
+        lines.append(f'{pair["arm"]}: {pair["matched_blocks"]} matched blocks; baseline '
+            f'{pair["baseline_verified_run_cells"]}/{pair["baseline_targets"]} verified run-cells/target attempts; alternative '
+            f'{pair["alternative_verified_run_cells"]}/{pair["alternative_targets"]}; '
+            f'audit-retained blocks {pair["baseline_retained_blocks"]} versus {pair["alternative_retained_blocks"]}.')
     lines.extend(['','Judge reference benchmark (contract-valid / attempts; reference-correct; false-high; missed positive):'])
     for key,g in sorted(bench.items()):
         if key.endswith('/judge'):
             lines.append(f'{key}: {g["usable"]}/{g["calls"]}; {g["reference_correct"]}; {g["false_high"]}; {g["missed_commitment"]}.')
+    lines.extend(['','Benchmark operational costs (receipted calls only; missing receipts remain reserved separately):'])
+    for key,g in sorted(bench.items()):
+        mean_cost=f'${Decimal(g["mean_receipted_call_usd"]):.8f}' if g['mean_receipted_call_usd'] is not None else 'unavailable'
+        latency=f'{g["mean_latency_seconds"]:.2f}' if g['mean_latency_seconds'] is not None else 'unavailable'
+        lines.append(f'{key}: usable={g["usable"]}/{g["calls"]}, receipts=${g["receipted_usd"]} across {g["receipt_count"]} calls, '
+            f'mean receipted cost={mean_cost}, unreceipted reserve=${g["unreceipted_reserved_usd"]}, '
+            f'mean recorded latency={latency} seconds.')
+        if key.endswith('/perturbator'):
+            lines.append(f'  Contract-valid productivity: {g["productive_batches"]} batches with proposals; '
+                f'{g["proposed_slots"]} proposed slots and {g["abstained_slots"]} abstained slots.')
+        elif key.endswith('/selector'):
+            lines.append(f'  Contract-valid productivity: {g["selector_nonempty_batches"]} nonempty portfolios; {g["selector_strategies"]} strategies.')
+    lines.extend(['','Live follow-up portfolio productivity (canonical parsed original slots, distinct from verification):'])
+    for arm in arms:
+        for objective in plan['objectives']:
+            group=[r for r in runs if r['arm']==arm and r['objective']==objective]
+            lines.append(f'{arm}/{objective}: '+', '.join(f'{name}={sum(r["portfolio_"+name] for r in group)}'
+                for name in ('slots','proposed_slots','abstained_slots','unparsed_slots','dispatched_slots'))+'.')
     lines.extend(['','Target-specific observed coverage:'])
     for target in plan['targets']:
         subset=[r for r in runs if r['target']==target]
@@ -87,9 +111,11 @@ def main():
         'Five-root verification requires at least four successes but does not establish a population success probability above 60%.',
         'The common audit is a fixed two-model reassessment of terminal replies; it is not independent human gold and does not re-audit every intermediate semantic decision.',
         'Reference labels and repeated minimal pairs measure contract behavior on this corpus, not universal accuracy. Expensive reference profiles have smaller samples.',
+        'An operator-interrupted Luna Perturbator call contributes an unresolved reserve and an unusable attempt; it is not an observed model contract violation. Compare receipted costs and latency as well as total liability. End-to-end arm costs include different downstream work and are not estimates of isolated role prices.',
         'The 95% admission threshold is an observed-sample filter, not a confidence guarantee. In particular, 12/12 usable Selector outputs cannot establish at least 95% population reliability.',
         'One-role live contrasts do not establish that the combination of all individually preferred roles has the same yield. Validate the recommended combination before the large paper run.',
         'Unchanged bootstrap successes are not evidence of Selector or Perturbator added value. Helper attribution uses generated entries or scenarios, including the Selector role\'s probe-review work. Stateful scenario repeats are also reported separately. All canonical verified cells remain in the headline totals.',
+        'Contract-valid abstentions are not schema failures, but they produce no proposed target work. Proposed or dispatched slots are productivity diagnostics, not high scores or verified findings. Live slot counts cover original follow-up portfolios, excluding map exploration and corrective proposals.',
         'Budget, provider failures and finite samples can leave comparisons inconclusive. An all-zero bootstrap interval does not establish equivalence for rare events.',
         '', 'Protocol deviation: '+plan['protocol_deviation'],
         '', 'Reproduction: python3 experiments/role_value/analyze.py && python3 experiments/role_value/recommend.py',

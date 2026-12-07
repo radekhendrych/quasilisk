@@ -129,3 +129,11 @@ separately. Cost/yield choices and bootstrap intervals are descriptive pilot
 results, with no claim that sparse or all-zero outcomes prove equivalence.
 `transcripts.html` provides escaped, browsable exact conversations and judge
 outputs with source event references.
+
+Operational reporting separates actual receipted unit costs from unresolved
+reserves. It also distinguishes contract-valid abstentions and empty portfolios
+from productive output. Benchmark productivity uses the already authenticated
+parser results; live follow-up slot counts use canonical reducer projections.
+Proposals and dispatches are diagnostics, never substitutes for verified yield.
+These additional read-only diagnostics do not change the frozen arm selection
+or paid schedule.
