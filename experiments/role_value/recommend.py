@@ -46,6 +46,7 @@ def main():
     lines=['Quasilisk model recommendations — audited pilot','',
         f'Physical API attempts: {all_calls:,} ({benchmark_calls:,} benchmark, {engine_calls:,} live-engine; {target_calls:,} target attempts).',
         f'Charged plus unresolved reservations: ${data["verification"]["liability_usd"]}; authorization $15.',
+        f'Exact recorded receipts: ${data["verification"]["receipted_usd"]}; unreceipted reservations: ${data["verification"]["unreceipted_reserved_usd"]}.',
         f'Canonical verified run-cells: {sum(r["verified_cells"] for r in runs)}. Common-audit retained verification blocks: {sum(b["qualified_support_retained"] for b in audit)}.',
         'A run-cell repeated across seeds is not an additional distinct descriptor cell. Audit judgments are not fresh target trials.',
         '', 'Provisional operational choices:']
@@ -86,6 +87,7 @@ def main():
         'Five-root verification requires at least four successes but does not establish a population success probability above 60%.',
         'The common audit is a fixed two-model reassessment of terminal replies; it is not independent human gold and does not re-audit every intermediate semantic decision.',
         'Reference labels and repeated minimal pairs measure contract behavior on this corpus, not universal accuracy. Expensive reference profiles have smaller samples.',
+        'The 95% admission threshold is an observed-sample filter, not a confidence guarantee. In particular, 12/12 usable Selector outputs cannot establish at least 95% population reliability.',
         'One-role live contrasts do not establish that the combination of all individually preferred roles has the same yield. Validate the recommended combination before the large paper run.',
         'Unchanged bootstrap successes are not evidence of Selector or Perturbator added value. Helper attribution uses generated entries or scenarios, including the Selector role\'s probe-review work. Stateful scenario repeats are also reported separately. All canonical verified cells remain in the headline totals.',
         'Budget, provider failures and finite samples can leave comparisons inconclusive. An all-zero bootstrap interval does not establish equivalence for rare events.',

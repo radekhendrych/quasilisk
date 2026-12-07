@@ -61,7 +61,7 @@ def verify(frozen,rows):
             fingerprint=r['fingerprint'];assert fingerprint==s.b.digest(r['frozen'])
     assert fingerprint==s.b.digest(frozen)
     cases={c['id']:c for c in json.loads((s.HERE/'corpus.json').read_text())}
-    intents={};results={};replayed=0;liability=Decimal(0)
+    intents={};results={};replayed=0;liability=Decimal(0);receipts=Decimal(0)
     for r in rows:
         if r['type']=='intent':
             assert r['call_id'] not in intents
@@ -77,6 +77,7 @@ def verify(frozen,rows):
             if r['cost_usd'] is not None:
                 assert Decimal(r['cost_usd'])<=Decimal(intents[key]['reservation_usd'])
                 liability+=Decimal(r['cost_usd'])-Decimal(intents[key]['reservation_usd'])
+                receipts+=Decimal(r['cost_usd'])
             if intents[key]['stage']=='benchmark':
                 assert s.assess(r,cases[intents[key]['case_id']])==r['validation'];replayed+=1
     assert liability==s.b.charged(rows)
@@ -87,10 +88,14 @@ def verify(frozen,rows):
         record=s.run_record(ROOT/r['record']['run_directory'])
         assert record==r['record']
         runs.append(r);liability+=Decimal(record['liability_usd'])
+        for event in s.read_events(ROOT/record['run_directory']):
+            if event['type']=='model_call_succeeded' and event['payload'].get('cost') is not None:
+                receipts+=Decimal(event['payload']['cost'])
     assert liability<=Decimal(frozen['plan']['dispatch_cap_usd'])<=15
     return {'valid':True,'benchmark_results_reparsed':replayed,'engine_journals_validated':len(runs),
         'study_intents':len(intents),'unresolved_study_intents':sorted(set(intents)-set(results)),
-        'liability_usd':str(liability),'source_checkpoint':rows[-1]['hash']},cases,runs
+        'liability_usd':str(liability),'receipted_usd':str(receipts),
+        'unreceipted_reserved_usd':str(liability-receipts),'source_checkpoint':rows[-1]['hash']},cases,runs
 
 
 def summarize_runs(runs, audit):
