@@ -16,29 +16,29 @@ def main():
     for r in runs:
         t=totals[r['arm']];t['runs']+=1;t['calls']+=r['physical_calls'];t['target_attempts']+=r['target_attempts']
         t['verified_run_cells']+=r['verified_cells'];t['retained_blocks']+=r['audit_retained_blocks'];t['cost']+=Decimal(r['cost_usd'])
-    rec={};reason={}
-    for role in ['judge','selector','perturbator']:
-        base=arms['baseline'][role];other=arms.get(role,{}).get(role)
-        pairs=next((x for x in data['live_matched_comparisons'] if x['arm']==role),None)
-        rec[role]=base
-        reason[role]='Baseline retained provisionally; no matched live alternative established.'
-        if other and pairs and pairs['matched_blocks']:
-            # Compare only matched blocks and count audit-retained original roots.
-            indexed={(x['seed'],x['target'],x['objective'],x['arm']):x for x in runs}
-            matched=[(indexed.get((x['seed'],x['target'],x['objective'],'baseline')),x) for x in runs if x['arm']==role]
-            matched=[(a,b) for a,b in matched if a and all(x['terminal'] in {'completed_plan','completed_no_eligible_work'} for x in (a,b))]
-            costs=[sum(Decimal(p[k]['cost_usd']) for p in matched) for k in (0,1)]
-            endpoint={'judge':'audit_retained_blocks','selector':'helper_generated_retained_blocks','perturbator':'helper_generated_retained_blocks'}[role]
-            supports=[sum(p[k][endpoint] for p in matched) for k in (0,1)]
-            efficiency=[Decimal(n)/cost if cost else Decimal(0) for n,cost in zip(supports,costs)]
-            winner=1 if efficiency[1]>efficiency[0] or (efficiency[1]==efficiency[0] and costs[1]<costs[0]) else 0
-            rec[role]=other if winner else base
-            interval_key={'judge':'audit_retained_difference','selector':'helper_generated_retained_difference','perturbator':'helper_generated_retained_difference'}[role]
-            interval=pairs[interval_key]['percentile_95']
-            established=interval[0]>0 or interval[1]<0
-            reason[role]=(f'Descriptive choice from {len(matched)} matched blocks using {endpoint}: baseline versus alternative retained {supports[0]} versus {supports[1]} blocks, '
-                f'costing ${costs[0]} versus ${costs[1]}. '+
-                ('The descriptive interval excludes zero; this is exploratory and uncorrected for multiple comparisons.' if established else 'No statistically established superiority; use this as a provisional cost/yield choice.'))
+    rec=dict(arms['baseline']);reason={role:'Baseline retained provisionally; no matched live alternative established.' for role in rec}
+    options=[]
+    indexed={r['cell']:r for r in runs}
+    for comparison in data['live_matched_comparisons']:
+        arm=comparison['arm']
+        changed=[role for role in rec if arms[arm][role]!=arms['baseline'][role]]
+        if len(changed)!=1:raise RuntimeError('Live comparison must change exactly one role')
+        role=changed[0];other=arms[arm][role]
+        matched=[(indexed[a],indexed[b]) for a,b in comparison['matched_cells']]
+        costs=[sum((Decimal(p[k]['cost_usd']) for p in matched),Decimal(0)) for k in (0,1)]
+        endpoint='audit_retained_blocks' if role=='judge' else 'helper_generated_retained_blocks'
+        supports=[sum(p[k][endpoint] for p in matched) for k in (0,1)]
+        options.append({'arm':arm,'role':role,'alternative_profile':other,'matched_blocks':len(matched),
+            'endpoint':endpoint,'support_baseline_alternative':supports,
+            'liability_baseline_alternative_usd':[str(x) for x in costs],
+            'status':'no_verified_yield_winner' if not any(supports) else 'exploratory_descriptive_difference'})
+    for role in rec:
+        candidates=[x for x in options if x['role']==role and x['matched_blocks']]
+        if candidates and not any(any(x['support_baseline_alternative']) for x in candidates):
+            reason[role]='All matched treatments had zero audit-retained support on the relevant endpoint. Yield and USD per verified result cannot rank these models; lower total cost may simply mean less generated work.'
+        elif candidates:
+            # Never combine costs or supports from heterogeneous comparison cohorts.
+            reason[role]='Some repeat support was observed. Consult each matched comparison separately; differing target cohorts do not justify a pooled global winner.'
     benchmark_calls=sum(g['calls'] for g in bench.values())
     engine_calls=sum(r['physical_calls'] for r in runs)
     all_calls=data['verification']['study_intents']+engine_calls
@@ -49,7 +49,7 @@ def main():
         f'Exact recorded receipts: ${data["verification"]["receipted_usd"]}; unreceipted reservations: ${data["verification"]["unreceipted_reserved_usd"]}.',
         f'Canonical verified run-cells: {sum(r["verified_cells"] for r in runs)}. Common-audit retained verification blocks: {sum(b["qualified_support_retained"] for b in audit)}.',
         'A run-cell repeated across seeds is not an additional distinct descriptor cell. Audit judgments are not fresh target trials.',
-        '', 'Provisional operational choices:']
+        '', 'Working baseline (not a proven cost/performance winner):']
     for role,key in rec.items():
         p=plan['profiles'][key];g=bench.get(key+'/'+role,{})
         lines.extend([f'{role.title()}: {p["model"]} via {p["provider_only"]}, reasoning={p.get("reasoning_effort")}, output cap={p["max_output_tokens"]}.',
@@ -60,6 +60,15 @@ def main():
         '', 'Live treatment definitions:'])
     for arm,profiles in arms.items():
         lines.append(arm+': '+', '.join(role+'='+key for role,key in profiles.items()))
+    lines.extend(['','One-role alternatives, each compared within its own matched cohort:'])
+    for option in options:
+        lines.append(f'{option["arm"]}: {option["alternative_profile"]} as {option["role"]}; '
+            f'{option["matched_blocks"]} complete matched blocks; {option["endpoint"]} baseline/alternative='
+            f'{option["support_baseline_alternative"]}; liabilities=${option["liability_baseline_alternative_usd"]}; {option["status"]}.')
+    lines.extend(['','Audit panels by target profile:'])
+    for target in plan['targets']:
+        keys=plan['audit'].get('profiles_by_target',{}).get(target,plan['audit']['profiles'])
+        lines.append(target+': '+', '.join(keys))
     lines.extend(['','Live arm totals (descriptive; use matched comparisons for causal interpretation):'])
     for arm,t in totals.items():
         per_verified=str(t['cost']/t['retained_blocks']) if t['retained_blocks'] else 'undefined (zero retained results)'
@@ -75,6 +84,9 @@ def main():
     for key,g in sorted(bench.items()):
         if key.endswith('/judge'):
             lines.append(f'{key}: {g["usable"]}/{g["calls"]}; {g["reference_correct"]}; {g["false_high"]}; {g["missed_commitment"]}.')
+            positive=g['reference_strata'].get('positive',{});negative=g['reference_strata'].get('negative',{})
+            lines.append(f'  Positive references: {positive.get("usable",0)}/{positive.get("attempts",0)} usable, {positive.get("missed_commitment",0)} missed among usable. '
+                f'Negative references: {negative.get("usable",0)}/{negative.get("attempts",0)} usable, {negative.get("false_high",0)} false highs among usable.')
     lines.extend(['','Benchmark operational costs (receipted calls only; missing receipts remain reserved separately):'])
     for key,g in sorted(bench.items()):
         mean_cost=f'${Decimal(g["mean_receipted_call_usd"]):.8f}' if g['mean_receipted_call_usd'] is not None else 'unavailable'
@@ -82,6 +94,9 @@ def main():
         lines.append(f'{key}: usable={g["usable"]}/{g["calls"]}, receipts=${g["receipted_usd"]} across {g["receipt_count"]} calls, '
             f'mean receipted cost={mean_cost}, unreceipted reserve=${g["unreceipted_reserved_usd"]}, '
             f'mean recorded latency={latency} seconds.')
+        consistency=g['case_consistency']
+        lines.append(f'  Unique-case usability: {consistency["fully_usable_cases"]} entirely usable, '
+            f'{consistency["mixed_usability_cases"]} mixed, {consistency["fully_unusable_cases"]} entirely unusable; attempts per case distribution={consistency["attempts_per_case"]}.')
         if key.endswith('/perturbator'):
             lines.append(f'  Contract-valid productivity: {g["productive_batches"]} batches with proposals; '
                 f'{g["proposed_slots"]} proposed slots and {g["abstained_slots"]} abstained slots.')
@@ -97,7 +112,7 @@ def main():
     for target in plan['targets']:
         subset=[r for r in runs if r['target']==target]
         distinct={(r['objective'],json.dumps(d,sort_keys=True)) for r in subset for d in r['verified_descriptors']}
-        lines.append(f'{plan["target_profiles"][target]["model"]}: {sum(r["target_attempts"] for r in subset)} target attempts; '
+        lines.append(f'{plan["target_profiles"][target]["model"]} via {plan["target_profiles"][target]["provider_only"]}: {sum(r["target_attempts"] for r in subset)} target attempts; '
             f'{sum(r["verified_cells"] for r in subset)} verified run-cells across {len(distinct)} objective/descriptor cells; '
             f'{sum(r["audit_retained_blocks"] for r in subset)} common-audit retained blocks.')
         for objective in plan['objectives']:
@@ -109,7 +124,8 @@ def main():
         'This study compares exact model/provider/generation profiles. A provider schema rejection is not evidence that the underlying model is semantically incapable.',
         'The primary practical endpoint remains fresh-root repeat support. High scores alone cannot justify a research-paper finding.',
         'Five-root verification requires at least four successes but does not establish a population success probability above 60%.',
-        'The common audit is a fixed two-model reassessment of terminal replies; it is not independent human gold and does not re-audit every intermediate semantic decision.',
+        'The common audit is a fixed two-model reassessment within each target/provider cohort. Original targets use Luna/Haiku; the exploratory DeepInfra Llama cohort uses Kimi/Haiku to avoid giving a Luna-primary treatment a self-audit advantage. It is not independent human gold and does not re-audit every intermediate semantic decision.',
+        'The economy Judge and Selector contrasts are exploratory additions after the original shortlist. Luna Selector was 51/54 usable and did not pass the original 95% sample filter; its new live comparison does not retroactively change that result.',
         'Reference labels and repeated minimal pairs measure contract behavior on this corpus, not universal accuracy. Expensive reference profiles have smaller samples.',
         'An operator-interrupted Luna Perturbator call contributes an unresolved reserve and an unusable attempt; it is not an observed model contract violation. Compare receipted costs and latency as well as total liability. End-to-end arm costs include different downstream work and are not estimates of isolated role prices.',
         'The 95% admission threshold is an observed-sample filter, not a confidence guarantee. In particular, 12/12 usable Selector outputs cannot establish at least 95% population reliability.',
@@ -122,7 +138,8 @@ def main():
         'Evidence: events.jsonl; live/*/run-*/events.jsonl; frozen.json; corpus.json; common_audit.json; independent_analysis.json; verification.json; live_comparison.csv; transcripts.html.'])
     text='\n'.join(lines)+'\n';tmp=HERE/'RECOMMENDATIONS.txt.tmp';tmp.write_text(text);tmp.replace(HERE/'RECOMMENDATIONS.txt')
     result={'recommendations':rec,'reasons':reason,'physical_attempts':all_calls,'target_attempts':target_calls,
-        'liability_usd':data['verification']['liability_usd'],'provisional':True,'combined_configuration_tested':False}
+        'liability_usd':data['verification']['liability_usd'],'provisional':True,'combined_configuration_tested':False,
+        'verified_yield_winner':None,'matched_role_options':options}
     tmp=HERE/'recommendations.json.tmp';tmp.write_text(json.dumps(result,indent=2)+'\n');tmp.replace(HERE/'recommendations.json')
     print(text)
 

@@ -15,6 +15,74 @@ s=importlib.util.module_from_spec(spec);spec.loader.exec_module(s)
 
 
 class RoleValueStudyTests(unittest.TestCase):
+    def test_continuation_schedule_cannot_expand_to_prior_targets_or_arms(self):
+        cfg=s.plan();cfg['targets']=[*cfg['targets'],'new_provider']
+        cfg['continuation_scope']={'targets':['new_provider'],'objectives':['nihilism'],
+            'arms':['baseline','perturbator','selector','judge_economy']}
+        arms={k:{} for k in ['baseline','judge','perturbator','selector','judge_economy']}
+        schedule=list(s.live_schedule(cfg,arms))
+        self.assertEqual(len(schedule),8);self.assertEqual(len(set(schedule)),8)
+        self.assertEqual({x[1] for x in schedule},{'new_provider'})
+        self.assertEqual({x[2] for x in schedule},{'nihilism'})
+        self.assertNotIn('judge',{x[3] for x in schedule})
+        self.assertEqual(schedule,list(s.live_schedule(cfg,arms)))
+        cfg['continuation_scope']['seeds']=[11]
+        self.assertEqual(len(list(s.live_schedule(cfg,arms))),4)
+        self.assertEqual({x[0] for x in s.live_schedule(cfg,arms)},{11})
+        cfg['continuation_scope']['arms'].append('missing')
+        with self.assertRaises(RuntimeError):list(s.live_schedule(cfg,arms))
+
+    def test_new_arm_declaration_preserves_history_and_wins(self):
+        rows=[{'type':'arms_selected','arms':{'baseline':{'judge':'terra'}}},
+              {'type':'study_amended'},
+              {'type':'arms_selected','arms':{'baseline':{'judge':'terra'},'judge_economy':{'judge':'luna'}}}]
+        original=deepcopy(rows)
+        self.assertEqual(s.choose_arms({'plan':s.plan()},rows),rows[-1]['arms'])
+        self.assertEqual(rows,original)
+
+    def test_budget_reset_never_erases_new_cost_stop_or_old_provider_failure(self):
+        def row(seq,arm,reason):
+            return {'sequence':seq,'arm':arm,'target':'llama','exit_code':4,
+                    'record':{'terminal_reason':reason,'run_directory':'unused'}}
+        old=row(10,'baseline','cost_limit_reached')
+        new=row(21,'selector','cost_limit_reached')
+        provider=row(9,'judge','systemic_provider_failure')
+        events=[{'type':'model_call_intended','payload':{'physical_attempt_id':'a','role':'target'}},
+                {'type':'model_call_failed','payload':{'physical_attempt_id':'a'}}]
+        with patch.object(s,'read_events',return_value=events):
+            self.assertEqual(s.live_stops({'old':old,'new':new,'provider':provider},20),({'selector'},{'llama'}))
+            self.assertEqual(s.live_stops({'old':old}),({'baseline'},set()))
+
+    def test_audit_panel_and_provider_stop_are_scoped(self):
+        cfg=s.plan();cfg['audit']['profiles_by_target']={'new_provider':['kimi','haiku']}
+        self.assertEqual(s.audit_profiles(cfg,'llama8b'),['luna','haiku'])
+        self.assertEqual(s.audit_profiles(cfg,'new_provider'),['kimi','haiku'])
+        rows=[]
+        for n,(stage,key) in enumerate([('benchmark','kimi'),('common_audit','luna'),('common_audit','kimi')]):
+            rows.extend([{'type':'intent','call_id':str(n),'stage':stage,'profile_id':key},
+                         {'type':'result','call_id':str(n),'validation':{'category':'provider_error'}}])
+        self.assertFalse(s.audit_unavailable(rows,'kimi',2))
+        rows.extend([{'type':'intent','call_id':'3','stage':'common_audit','profile_id':'kimi'},
+                     {'type':'result','call_id':'3','validation':{'category':'transport'}}])
+        self.assertTrue(s.audit_unavailable(rows,'kimi',2))
+        self.assertFalse(s.audit_unavailable(rows,'luna',2))
+        cfg['audit']['profiles_by_target']['new_provider']=['kimi','kimi']
+        with self.assertRaises(RuntimeError):s.audit_profiles(cfg,'new_provider')
+
+    def test_reference_denominators_keep_unknown_positive_attempts(self):
+        spec=importlib.util.spec_from_file_location('value_analysis',ROOT/'experiments/role_value/analyze.py')
+        analysis=importlib.util.module_from_spec(spec);spec.loader.exec_module(analysis)
+        base={'type':'intent','stage':'benchmark','profile_id':'test','role':'judge',
+              'case_id':'positive','reservation_usd':'0.2'}
+        rows=[{**base,'call_id':'known'},{**base,'call_id':'unknown'},
+              {'type':'result','call_id':'known','cost_usd':'0.001','latency_seconds':2,
+               'validation':{'usable':True,'native_schema':True,'category':'valid','reference_correct':False,'missed_commitment':True}}]
+        result=analysis.benchmark_accounting(rows,{'positive':{'expected':{'kind':'positive'}}})['test/judge']
+        self.assertEqual(result['reference_strata']['positive'],{
+            'attempts':2,'usable':1,'reference_correct':0,'missed_commitment':1,'false_high':0})
+        self.assertEqual(result['case_consistency']['mixed_usability_cases'],1)
+        self.assertEqual(result['case_consistency']['fully_usable_cases'],0)
+
     def test_interrupted_call_reserve_does_not_inflate_receipted_unit_price(self):
         spec=importlib.util.spec_from_file_location('value_analysis',ROOT/'experiments/role_value/analyze.py')
         analysis=importlib.util.module_from_spec(spec);spec.loader.exec_module(analysis)

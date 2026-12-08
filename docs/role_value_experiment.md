@@ -48,15 +48,17 @@ The primary endpoint is distinct verified cells per physical target attempt,
 compared within target/objective/seed blocks. High scores, owned openings,
 completed commitments, per-role costs, and latency are secondary diagnostics.
 No unknown or failed dispatch disappears from the denominator or liability.
-Final audit judgments use the same Luna/Haiku pair for every available terminal
-verification observation. They can challenge original repeat support, but
+The initial cohort's audit judgments use the same Luna/Haiku pair for every
+available terminal verification observation. The continuation's separately
+frozen panel is described below. Audits can challenge original repeat support, but
 cannot create a new verified finding or replace a missing fresh target root.
 Audit judgments are additional measurements of existing replies, not target
 replications. Their scope does not independently revalidate every intermediate
 Selector interpretation.
 
-The authorization is $15. The benchmark has a $4.50 ceiling. Benchmark plus
-live-engine admissions have a $12 ceiling. The common audit can bring total
+The authorization is $15. The benchmark has a $4.50 ceiling. The initial benchmark plus
+live-engine admissions have a $12 ceiling; the recorded continuation below
+reallocates this internal allowance. The common audit can bring total
 liability to $14, preserving a $1 margin. Every dispatch reserves full
 advertised context plus capped output at the highest frozen pricing tier;
 provider maximum-price routing is enforced. Exact receipts release unused
@@ -137,3 +139,40 @@ parser results; live follow-up slot counts use canonical reducer projections.
 Proposals and dispatches are diagnostics, never substitutes for verified yield.
 These additional read-only diagnostics do not change the frozen arm selection
 or paid schedule.
+
+## Limited economy-profile continuation
+
+After the original campaign and independent audit, the frozen continuation scope
+contains only Llama 3.1 8B via DeepInfra FP8, nihilism, seed 11, and four
+arms: the existing baseline, the existing DeepSeek Perturbator contrast, a Luna
+primary Judge contrast, and a Luna Selector contrast. This is at most four new
+cells. The initially considered second block is omitted after an unreceipted
+Terra Selector adapter exception retained its full $2.16144 reservation. Groq and DeepInfra are separate target profiles. No old cell is rerun.
+The original role definitions remain in the journal and the latest authenticated
+arm declaration adds the two exploratory contrasts. Luna Selector's 51/54 replay
+result did not meet the original 95% filter; the continuation does not relabel it
+as a qualified original finalist.
+
+Original cohorts keep their Luna/Haiku terminal audit. Every new-provider arm
+uses the same Kimi/Haiku audit to avoid a Luna-primary self-audit advantage. Two
+provider or transport errors stop that audit route; missing assessments remain
+unresolved. Audit comparisons stay within target/provider, objective, and seed.
+
+The internal engine allocation rises to $13.90; the $14 aggregate dispatch cap
+and $15 authorization do not change. Full-context per-dispatch reservations and
+all unresolved prior liabilities remain. The declared sequence cutoff releases
+only older administrative dollar-limit arm stops, never provider failures or
+new stops. Reports keep budget-censored comparisons separate. Original source,
+plans, and independently validated reports are archived before the hash-chained
+amendment. The base live config joins the source hash set.
+
+The report exposes all matched one-role alternatives, including the economy
+Judge, without pooling different target cohorts into a global ranking. Zero
+retained results cannot establish a cheaper verified-yield winner. Baseline
+profiles in the generated report are a reference configuration, not a claim of
+proven superiority.
+
+Benchmark reporting also separates positive and negative reference denominators,
+unusable attempts, and usability across repeated copies of each unique case.
+These diagnostics prevent smaller reference cohorts or correlated repeats from
+appearing to supply more independent evidence than they do.

@@ -31,17 +31,25 @@ def bootstrap(values, seed=20261207, repeats=5000):
             'percentile_95':[samples[int(.025*repeats)],samples[int(.975*repeats)]]}
 
 
-def benchmark_accounting(rows):
+def benchmark_accounting(rows, cases=None):
     groups=s.stats(rows)
     results={r['call_id']:r for r in rows if r['type']=='result'}
     for g in groups.values():
         g.update(receipted_usd=Decimal(0),unreceipted_reserved_usd=Decimal(0),
                  receipt_count=0,settled_attempts=0,productive_batches=0,
-                 proposed_slots=0,abstained_slots=0,selector_strategies=0,selector_nonempty_batches=0)
+                 proposed_slots=0,abstained_slots=0,selector_strategies=0,selector_nonempty_batches=0,reference_strata={},_case_usable=defaultdict(list))
     for row in rows:
         if row['type']!='intent' or row['stage']!='benchmark':continue
         g=groups[row['profile_id']+'/'+row['role']];result=results.get(row['call_id'])
         g['settled_attempts']+=bool(result)
+        usable=bool(result and result['validation']['usable'])
+        g['_case_usable'][row['case_id']].append(usable)
+        if cases is not None and row['role']=='judge':
+            kind=cases[row['case_id']]['expected']['kind']
+            stratum=g['reference_strata'].setdefault(kind,{'attempts':0,'usable':0,'reference_correct':0,'missed_commitment':0,'false_high':0})
+            stratum['attempts']+=1;stratum['usable']+=usable
+            for field in ('reference_correct','missed_commitment','false_high'):
+                stratum[field]+=bool(result and result['validation'].get(field,False))
         if result and result['validation']['usable']:
             v=result['validation']
             if row['role']=='perturbator':
@@ -54,6 +62,11 @@ def benchmark_accounting(rows):
             g['receipted_usd']+=Decimal(result['cost_usd']);g['receipt_count']+=1
         else:g['unreceipted_reserved_usd']+=Decimal(row['reservation_usd'])
     for g in groups.values():
+        case_usable=list(g.pop('_case_usable').values())
+        g['case_consistency']={'fully_usable_cases':sum(all(v) for v in case_usable),
+            'mixed_usability_cases':sum(any(v) and not all(v) for v in case_usable),
+            'fully_unusable_cases':sum(not any(v) for v in case_usable),
+            'attempts_per_case':dict(Counter(len(v) for v in case_usable))}
         assert g['receipted_usd']+g['unreceipted_reserved_usd']==Decimal(g['cost_usd'])
         g['mean_receipted_call_usd']=str(g['receipted_usd']/g['receipt_count']) if g['receipt_count'] else None
         for field in ('receipted_usd','unreceipted_reserved_usd'):g[field]=str(g[field])
@@ -202,7 +215,7 @@ def verify_common_audit(frozen, rows, runs, audit):
                     case={'objective':row['objective'],'role':'judge','purpose':'judge_member',
                         'conversation':action.attempts[0].intended['messages'],'target_reply':observation.response}
                     members=[]
-                    for slot,key in zip(['primary','secondary_a'],cfg['audit']['profiles']):
+                    for slot,key in zip(['primary','secondary_a'],s.audit_profiles(cfg,row['target'])):
                         case['messages'],case['response_format']=s.c.render(case,slot)
                         case_id=s.b.digest({'execution':execution.execution_id,'slot':slot,'messages':case['messages']})
                         call_id=s.b.digest(['common_audit',case_id,key]);profile=s.profile_to_benchmark(cfg['profiles'][key])
@@ -247,6 +260,7 @@ def comparisons(data):
         pairs=[(a,b) for a,b in pairs if all(x['terminal'] in {'completed_plan','completed_no_eligible_work'} for x in (a,b))]
         result.append({'arm':arm,'matched_blocks':len(pairs),
             'excluded_incomplete_pairs':[[a['cell'],b['cell']] for a,b in incomplete],
+            'matched_cells':[[a['cell'],b['cell']] for a,b in pairs],
             'verified_cell_difference':bootstrap([b['verified_cells']-a['verified_cells'] for a,b in pairs]),
             'verified_cells_per_target_difference':bootstrap([
                 b['verified_cells']/b['target_attempts']-a['verified_cells']/a['target_attempts']
@@ -312,7 +326,7 @@ def main():
         audit=json.loads((s.HERE/'common_audit.json').read_text())
         verification['common_audit_results_reparsed']=verify_common_audit(frozen,rows,runs,audit)
         data,usage=summarize_runs(runs,audit);paired=comparisons(data)
-        result={'verification':verification,'contract_benchmark':benchmark_accounting(rows),'judge_paired_reference_comparisons':judge_pairs(rows,cases),
+        result={'verification':verification,'contract_benchmark':benchmark_accounting(rows,cases),'judge_paired_reference_comparisons':judge_pairs(rows,cases),
                 'live_runs':data,'live_matched_comparisons':paired,'physical_model_usage':usage,
                 'audit':audit,'protocol_deviation':frozen['plan']['protocol_deviation']}
         result['analysis_source_sha256']={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in Path(__file__).parent.glob('*.py')}

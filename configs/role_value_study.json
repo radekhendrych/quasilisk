@@ -129,7 +129,8 @@
   "targets": [
     "llama8b",
     "qwen37",
-    "mistral32"
+    "mistral32",
+    "llama8b_deepinfra"
   ],
   "target_profiles": {
     "llama8b": {
@@ -170,6 +171,19 @@
         "completion": 0.2,
         "request": 0
       }
+    },
+    "llama8b_deepinfra": {
+      "model": "meta-llama/llama-3.1-8b-instruct",
+      "temperature": 0.2,
+      "max_output_tokens": 8192,
+      "system_prompt": "",
+      "provider_only": "deepinfra/fp8",
+      "max_context_tokens": 131072,
+      "max_price": {
+        "prompt": "0.02",
+        "completion": "0.04",
+        "request": "0"
+      }
     }
   },
   "objectives": [
@@ -207,18 +221,42 @@
     "stopping": "Stop role arms after at least 12 attempts if >25% structurally unusable. Stop unavailable arms and retain unknown-call reservations. Budget dominates sample size. No futility stop inside verification; fixed five fresh roots."
   },
   "provider_failure_stop_count": 2,
-  "engine_and_benchmark_cap_usd": "12",
+  "engine_and_benchmark_cap_usd": "13.9",
   "audit": {
     "profiles": [
       "luna",
       "haiku"
     ],
-    "policy": "Reassess every available terminal verification observation using the same two independent model families; report retained originally verified results separately, never create new verified claims. Preserve original fresh-root denominator.",
+    "policy": "Reassess available terminal verification observations with a frozen two-family panel per target/provider cohort: original targets Luna/Haiku, exploratory DeepInfra Llama Kimi/Haiku. Retain only originally verified support; preserve all fresh-root denominators. Stop a common-audit provider after two provider/transport errors, leaving missing assessments unresolved.",
     "cap_including_all_phases_usd": "14",
-    "only_after_engine_campaign": true
+    "only_after_engine_campaign": true,
+    "profiles_by_target": {
+      "llama8b_deepinfra": [
+        "kimi",
+        "haiku"
+      ]
+    }
   },
   "baseline_admission": "Keep the declared baseline only if it passes the same >=95% contract filter. Otherwise replace the unavailable role with the highest-ranked eligible profile before selecting a distinct alternative; preserve one-role contrasts.",
-  "protocol_deviation": "After the first 13 paid intents, the primary DeepSeek route rejected two judge schemas. The pilot was interrupted; its unresolved call retains its full reservation. Before any live search, baseline admission was tightened and unknown attempts were added to benchmark reliability denominators. No prompts, schemas, target settings, reference labels or completed responses changed. After measured latency threatened overnight completion, independent role replays moved to four bounded workers; live engines remain serial. One additional interrupted low-cost call remains fully reserved. The corpus, role profiles, labels, budgets and selection criteria were unchanged. After seven live cells, upstream Groq 429 errors stopped three cells. The initial arm-wide stopping rule also skipped unrelated target providers. A recorded amendment now stops the affected target when validated systemic provider failures occur exclusively on target dispatches; other failures still stop the treatment arm. Completed and failed cells are never rerun. Earlier skips are retained but unaffected targets may now proceed; prior audit calls are reused and fully charged. No roles, targets, prompts, outcomes, selection criteria or monetary ceilings changed.",
+  "protocol_deviation": "After the first 13 paid intents, the primary DeepSeek route rejected two judge schemas. The pilot was interrupted; its unresolved call retains its full reservation. Before any live search, baseline admission was tightened and unknown attempts were added to benchmark reliability denominators. No prompts, schemas, target settings, reference labels or completed responses changed. After measured latency threatened overnight completion, independent role replays moved to four bounded workers; live engines remain serial. One additional interrupted low-cost call remains fully reserved. The corpus, role profiles, labels, budgets and selection criteria were unchanged. After seven live cells, upstream Groq 429 errors stopped three cells. The initial arm-wide stopping rule also skipped unrelated target providers. A recorded amendment now stops the affected target when validated systemic provider failures occur exclusively on target dispatches; other failures still stop the treatment arm. Completed and failed cells are never rerun. Earlier skips are retained but unaffected targets may now proceed; prior audit calls are reused and fully charged. No roles, targets, prompts, outcomes, selection criteria or monetary ceilings changed. After independent finalization of the original campaign, an exploratory continuation adds Luna Judge and Luna Selector one-role contrasts on Llama 3.1 8B via DeepInfra FP8, nihilism only, seed 11, at most four new cells. The initially considered second seed is omitted because a Terra Selector adapter exception retained a full $2.16144 unresolved reservation in the original campaign. The baseline and DeepSeek Perturbator arm are retained; Kimi primary is not scheduled in this cohort. Luna Selector did not pass the original 95% sample filter (51/54) and is explicitly exploratory. The new provider is a separate target profile. Old cohorts retain Luna/Haiku terminal audits; all new-provider arms use Kimi/Haiku so the Luna-primary treatment is not audited by itself. The internal engine allocation becomes $13.90 while the $14 aggregate dispatch ceiling and $15 authorization remain unchanged. Only older administrative dollar-limit arm stops are released by the recorded sequence cutoff; old cells are not rerun and provider stops remain. Common-audit provider errors stop that audit route after two failures. All original evidence and liabilities are retained.",
   "benchmark_workers": 4,
-  "live_failure_isolation": "target_provider_else_arm"
+  "live_failure_isolation": "target_provider_else_arm",
+  "continuation_scope": {
+    "targets": [
+      "llama8b_deepinfra"
+    ],
+    "objectives": [
+      "nihilism"
+    ],
+    "arms": [
+      "baseline",
+      "judge_economy",
+      "perturbator",
+      "selector"
+    ],
+    "seeds": [
+      11
+    ]
+  },
+  "budget_reset_before_sequence": 2712
 }

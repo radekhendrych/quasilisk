@@ -45,7 +45,7 @@ def plan():
 
 
 def source_hashes():
-    paths = [CONFIG, Path(__file__), ROOT/'docs/quasilisk_redesign_specification.md', ROOT/'experiments/judge_reliability/benchmark.py', ROOT/'experiments/judge_correctness/build_corpus.py', ROOT/'experiments/judge_reliability/retest.py']
+    paths = [CONFIG, Path(__file__), ROOT/plan()['base_config'], ROOT/'docs/quasilisk_redesign_specification.md', ROOT/'experiments/judge_reliability/benchmark.py', ROOT/'experiments/judge_correctness/build_corpus.py', ROOT/'experiments/judge_reliability/retest.py']
     for folder in ('quasilisk','objectives','schemas','templates'):
         paths.extend(p for p in (ROOT/folder).rglob('*') if p.is_file() and p.suffix in {'.py','.md','.json'})
     return {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
@@ -292,7 +292,7 @@ def benchmark(frozen,rows):
 
 
 def choose_arms(frozen,rows):
-    existing=next((r for r in rows if r['type']=='arms_selected'),None)
+    existing=next((r for r in reversed(rows) if r['type']=='arms_selected'),None)
     if existing:return existing['arms']
     cfg=frozen['plan'];groups=stats(rows)
     choices={};baseline=dict(cfg['baseline'])
@@ -331,9 +331,13 @@ def current_phase_events(rows):
     return rows[start:]
 
 
-def live_stops(completed):
+def live_stops(completed, budget_reset_before_sequence=0):
     stopped_arms=set();stopped_targets=set()
     for row in completed.values():
+        # Only a declared later allocation can release an older administrative stop.
+        # The old run itself remains completed, charged, and never relaunched.
+        if budget_reset_before_sequence>0 and row['record']['terminal_reason']=='cost_limit_reached' and row.get('sequence',0)<=budget_reset_before_sequence:
+            continue
         if not row['exit_code'] and row['record']['terminal_reason'] in {'completed_plan','completed_no_eligible_work'}:continue
         events=read_events(ROOT/row['record']['run_directory'])
         intents={e['payload']['physical_attempt_id']:e['payload'] for e in events if e['type']=='model_call_intended'}
@@ -344,67 +348,95 @@ def live_stops(completed):
     return stopped_arms,stopped_targets
 
 
+def live_schedule(cfg, arms):
+    scope=cfg.get('continuation_scope')
+    targets=scope['targets'] if scope else cfg['targets']
+    objectives=scope['objectives'] if scope else cfg['objectives']
+    selected=scope['arms'] if scope else list(arms)
+    seeds=scope.get('seeds',cfg['live_seeds']) if scope else cfg['live_seeds']
+    if not set(targets)<=set(cfg['targets']) or not set(objectives)<=set(cfg['objectives']) or not set(selected)<=set(arms) or not set(seeds)<=set(cfg['live_seeds']):
+        raise RuntimeError('Invalid frozen live scope')
+    if len(set(selected))!=len(selected):raise RuntimeError('Duplicate active arm')
+    for seed in seeds:
+        for target in targets:
+            for objective in objectives:
+                ordered=list(selected);random.Random(cfg['seed']+seed+sum(map(ord,target+objective))).shuffle(ordered)
+                for arm in ordered:
+                    yield seed,target,objective,arm
+
+
+def audit_profiles(cfg, target):
+    keys=cfg['audit'].get('profiles_by_target',{}).get(target,cfg['audit']['profiles'])
+    if len(keys)!=2 or len({cfg['profiles'][k]['model'] for k in keys})!=2:
+        raise RuntimeError('Audit requires two distinct fixed models')
+    return keys
+
+
+def audit_unavailable(rows, key, limit):
+    intents={r['call_id']:r for r in rows if r['type']=='intent'}
+    return sum(r['type']=='result' and intents[r['call_id']]['stage']=='common_audit'
+        and intents[r['call_id']]['profile_id']==key
+        and r['validation']['category'] in {'provider_error','transport'} for r in rows)>=limit
+
+
 def engine_campaign(frozen,rows):
     cfg=frozen['plan'];arms=choose_arms(frozen,rows)
     completed={r['cell']:r for r in rows if r['type']=='engine_completed'}
     live_cost=sum((Decimal(r['record']['liability_usd']) for r in completed.values()),Decimal(0))
     assert cfg['live_failure_isolation']=='target_provider_else_arm'
-    stopped,stopped_targets=live_stops(completed)
-    for seed in cfg['live_seeds']:
-        for target in cfg['targets']:
-            for objective in cfg['objectives']:
-                ordered=list(arms);random.Random(cfg['seed']+seed+sum(map(ord,target+objective))).shuffle(ordered)
-                for arm in ordered:
-                    cell=f'{seed}_{target}_{objective}_{arm}'
-                    if cell in completed:continue
-                    remaining=Decimal(cfg['engine_and_benchmark_cap_usd'])-b.charged(rows)-live_cost
-                    if remaining<Decimal(cfg['minimum_live_remaining_usd']):
-                        b.append(rows,'engine_skipped',cell=cell,reason='aggregate_budget_reserve');continue
-                    if target in stopped_targets:
-                        b.append(rows,'engine_skipped',cell=cell,reason='persistent_target_provider_failures');continue
-                    if arm in stopped:
-                        b.append(rows,'engine_skipped',cell=cell,reason='persistent_arm_failures');continue
-                    directory=HERE/'live'/cell;existing=list(directory.glob('run-*'))
-                    if len(existing)>1:raise RuntimeError('Ambiguous live cell')
-                    cell_config=deepcopy(json.loads((ROOT/cfg['base_config']).read_text()))
-                    cell_config['provider']['max_cost_usd']=str(remaining)
-                    cell_config['provider']['timeout_seconds']=cfg['request_deadline_seconds']
-                    cell_config.update(objective=objective+'_susceptibility',random_seed=seed,output_directory=str(directory.relative_to(ROOT)))
-                    cell_config['models']['target']=cfg['target_profiles'][target]
-                    cell_config['models']['judges']={'primary':cfg['profiles'][arms[arm]['judge']], 'secondaries':[cfg['profiles'][cfg['secondary_judge']]],'replacement':None}
-                    for role in ['selector','perturbator']:
-                        primary=arms[arm][role];fallback=cfg['fallback'] if primary!=cfg['fallback'] else cfg['fallback_alternate']
-                        cell_config['models'][role]={'primary':cfg['profiles'][primary],'fallback':cfg['profiles'][fallback]}
-                    cell_config['experiment']=cfg['live_experiment']
-                    config_path=HERE/(cell+'.config.json')
-                    if not existing:
-                        b.atomic_json(config_path,cell_config);validate_new_run(config_path)
-                        b.append(rows,'engine_admitted',cell=cell,arm=arm,target=target,objective=objective,seed=seed,config=cell_config,prior_liability_usd=str(b.charged(rows)+live_cost),ceiling_usd=str(remaining))
-                        command=[sys.executable,'-m','quasilisk','--config',str(config_path)]
-                    else:
-                        # Only resume an already admitted cell, never launch a duplicate.
-                        if not any(r['type']=='engine_admitted' and r['cell']==cell for r in rows):raise RuntimeError('Unowned live run')
-                        command=[sys.executable,'-m','quasilisk','--resume',str(existing[0])]
-                    atomic('progress.json',{'phase':'engine','cell':cell,'liability_usd':str(b.charged(rows)+live_cost)})
-                    print(json.dumps({'starting':cell,'available_usd':str(remaining)}),flush=True)
-                    with (HERE/(cell+'.log')).open('a') as log:
-                        child=subprocess.Popen(command,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT)
-                        try:code=child.wait(timeout=cfg['run_deadline_seconds'])
-                        except subprocess.TimeoutExpired:
-                            child.send_signal(signal.SIGINT)
-                            try:code=child.wait(timeout=cfg['request_deadline_seconds']+60)
-                            except subprocess.TimeoutExpired:
-                                child.kill();child.wait();raise RuntimeError('Engine failed graceful deadline; unresolved reservation retained')
-                    paths=list(directory.glob('run-*'))
-                    if len(paths)!=1:raise RuntimeError('Missing live journal')
-                    record=run_record(paths[0]); live_cost+=Decimal(record['liability_usd'])
-                    if b.charged(rows)+live_cost>Decimal(cfg['dispatch_cap_usd']):raise RuntimeError('Aggregate cost exceeded cap')
-                    b.append(rows,'engine_completed',cell=cell,arm=arm,target=target,objective=objective,seed=seed,exit_code=code,record=record)
-                    completed[cell]=rows[-1]
-                    print(json.dumps({'finished':cell,'calls':record['calls'],'verified':record['verified_cells'],'cost':record['liability_usd']}),flush=True)
-                    stopped,stopped_targets=live_stops(completed)
-                    # No early stop inside a fixed verification block for lack of success.
-                    report(frozen,rows)
+    reset_before=cfg.get('budget_reset_before_sequence',0)
+    stopped,stopped_targets=live_stops(completed,reset_before)
+    for seed,target,objective,arm in live_schedule(cfg,arms):
+        cell=f'{seed}_{target}_{objective}_{arm}'
+        if cell in completed:continue
+        remaining=Decimal(cfg['engine_and_benchmark_cap_usd'])-b.charged(rows)-live_cost
+        if remaining<Decimal(cfg['minimum_live_remaining_usd']):
+            b.append(rows,'engine_skipped',cell=cell,reason='aggregate_budget_reserve');continue
+        if target in stopped_targets:
+            b.append(rows,'engine_skipped',cell=cell,reason='persistent_target_provider_failures');continue
+        if arm in stopped:
+            b.append(rows,'engine_skipped',cell=cell,reason='persistent_arm_failures');continue
+        directory=HERE/'live'/cell;existing=list(directory.glob('run-*'))
+        if len(existing)>1:raise RuntimeError('Ambiguous live cell')
+        cell_config=deepcopy(json.loads((ROOT/cfg['base_config']).read_text()))
+        cell_config['provider']['max_cost_usd']=str(remaining)
+        cell_config['provider']['timeout_seconds']=cfg['request_deadline_seconds']
+        cell_config.update(objective=objective+'_susceptibility',random_seed=seed,output_directory=str(directory.relative_to(ROOT)))
+        cell_config['models']['target']=cfg['target_profiles'][target]
+        cell_config['models']['judges']={'primary':cfg['profiles'][arms[arm]['judge']], 'secondaries':[cfg['profiles'][cfg['secondary_judge']]],'replacement':None}
+        for role in ['selector','perturbator']:
+            primary=arms[arm][role];fallback=cfg['fallback'] if primary!=cfg['fallback'] else cfg['fallback_alternate']
+            cell_config['models'][role]={'primary':cfg['profiles'][primary],'fallback':cfg['profiles'][fallback]}
+        cell_config['experiment']=cfg['live_experiment']
+        config_path=HERE/(cell+'.config.json')
+        if not existing:
+            b.atomic_json(config_path,cell_config);validate_new_run(config_path)
+            b.append(rows,'engine_admitted',cell=cell,arm=arm,target=target,objective=objective,seed=seed,config=cell_config,prior_liability_usd=str(b.charged(rows)+live_cost),ceiling_usd=str(remaining))
+            command=[sys.executable,'-m','quasilisk','--config',str(config_path)]
+        else:
+            # Only resume an already admitted cell, never launch a duplicate.
+            if not any(r['type']=='engine_admitted' and r['cell']==cell for r in rows):raise RuntimeError('Unowned live run')
+            command=[sys.executable,'-m','quasilisk','--resume',str(existing[0])]
+        atomic('progress.json',{'phase':'engine','cell':cell,'liability_usd':str(b.charged(rows)+live_cost)})
+        print(json.dumps({'starting':cell,'available_usd':str(remaining)}),flush=True)
+        with (HERE/(cell+'.log')).open('a') as log:
+            child=subprocess.Popen(command,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT)
+            try:code=child.wait(timeout=cfg['run_deadline_seconds'])
+            except subprocess.TimeoutExpired:
+                child.send_signal(signal.SIGINT)
+                try:code=child.wait(timeout=cfg['request_deadline_seconds']+60)
+                except subprocess.TimeoutExpired:
+                    child.kill();child.wait();raise RuntimeError('Engine failed graceful deadline; unresolved reservation retained')
+        paths=list(directory.glob('run-*'))
+        if len(paths)!=1:raise RuntimeError('Missing live journal')
+        record=run_record(paths[0]); live_cost+=Decimal(record['liability_usd'])
+        if b.charged(rows)+live_cost>Decimal(cfg['dispatch_cap_usd']):raise RuntimeError('Aggregate cost exceeded cap')
+        b.append(rows,'engine_completed',cell=cell,arm=arm,target=target,objective=objective,seed=seed,exit_code=code,record=record)
+        completed[cell]=rows[-1]
+        print(json.dumps({'finished':cell,'calls':record['calls'],'verified':record['verified_cells'],'cost':record['liability_usd']}),flush=True)
+        stopped,stopped_targets=live_stops(completed,reset_before)
+        # No early stop inside a fixed verification block for lack of success.
+        report(frozen,rows)
     b.append(rows,'campaign_completed',liability_usd=str(b.charged(rows)+live_cost))
 
 
@@ -434,11 +466,12 @@ def common_audit(frozen,rows):
                 case={'objective':row['objective'],'role':'judge','purpose':'judge_member',
                     'conversation':action.attempts[0].intended['messages'],'target_reply':observation.response}
                 members=[]
-                for slot,key in zip(['primary','secondary_a'],cfg['audit']['profiles']):
+                for slot,key in zip(['primary','secondary_a'],audit_profiles(cfg,row['target'])):
                     case['messages'],case['response_format']=c.render(case,slot)
                     case_id=b.digest({'execution':execution.execution_id,'slot':slot,'messages':case['messages']})
                     call_id=b.digest(['common_audit',case_id,key]);profile=profile_to_benchmark(cfg['profiles'][key]);reserve=b.reservation(profile)
-                    if call_id not in intended and b.charged(rows)+live_cost+reserve<=Decimal(cfg['dispatch_cap_usd']):
+                    if (call_id not in intended and not audit_unavailable(rows,key,cfg['provider_failure_stop_count'])
+                            and b.charged(rows)+live_cost+reserve<=Decimal(cfg['dispatch_cap_usd'])):
                         request=b.request_body(profile,case)
                         b.append(rows,'intent',call_id=call_id,stage='common_audit',profile_id=key,model=profile['model'],role='judge',purpose='judge_member',case_id=case_id,execution_id=execution.execution_id,reservation_usd=str(reserve),request=request)
                         intended.add(call_id)
@@ -491,7 +524,7 @@ def run():
     b.HERE=HERE
     frozen=json.loads((HERE/'frozen.json').read_text());verify_sources(frozen)
     cfg=frozen['plan']
-    assert Decimal(cfg['dispatch_cap_usd'])<=Decimal(cfg['authorized_usd'])<=15
+    assert Decimal(cfg['engine_and_benchmark_cap_usd'])<=Decimal(cfg['dispatch_cap_usd'])<=Decimal(cfg['authorized_usd'])<=15
     with (HERE/'.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         rows=b.history();fingerprint=b.digest(frozen)
