@@ -102,6 +102,8 @@ def verify(frozen,rows):
             assert r['previous_fingerprint']==fingerprint
             fingerprint=r['fingerprint'];assert fingerprint==s.b.digest(r['frozen'])
     assert fingerprint==s.b.digest(frozen)
+    declared=next(r['arms'] for r in reversed(rows) if r['type']=='arms_selected')
+    assert json.loads((s.HERE/'arms.json').read_text())==declared, 'Derived arm definitions changed'
     cases={c['id']:c for c in json.loads((s.HERE/'corpus.json').read_text())}
     intents={};results={};replayed=0;liability=Decimal(0);receipts=Decimal(0)
     for r in rows:

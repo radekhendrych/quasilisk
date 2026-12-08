@@ -17,12 +17,14 @@ def main():
         t=totals[r['arm']];t['runs']+=1;t['calls']+=r['physical_calls'];t['target_attempts']+=r['target_attempts']
         t['verified_run_cells']+=r['verified_cells'];t['retained_blocks']+=r['audit_retained_blocks'];t['cost']+=Decimal(r['cost_usd'])
     rec=dict(arms['baseline']);reason={role:'Baseline retained provisionally; no matched live alternative established.' for role in rec}
-    options=[]
+    options=[];configuration_options=[]
     indexed={r['cell']:r for r in runs}
     for comparison in data['live_matched_comparisons']:
         arm=comparison['arm']
         changed=[role for role in rec if arms[arm][role]!=arms['baseline'][role]]
-        if len(changed)!=1:raise RuntimeError('Live comparison must change exactly one role')
+        if len(changed)!=1:
+            configuration_options.append({'arm':arm,'changed_roles':changed,'comparison':comparison})
+            continue  # Whole-configuration validation cannot identify role effects.
         role=changed[0];other=arms[arm][role]
         matched=[(indexed[a],indexed[b]) for a,b in comparison['matched_cells']]
         costs=[sum((Decimal(p[k]['cost_usd']) for p in matched),Decimal(0)) for k in (0,1)]
@@ -67,6 +69,13 @@ def main():
         lines.append(f'{option["arm"]}: {option["alternative_profile"]} as {option["role"]}; '
             f'{option["matched_blocks"]} complete matched blocks; {option["endpoint"]} baseline/alternative='
             f'{option["support_baseline_alternative"]}; liabilities=${option["liability_baseline_alternative_usd"]}; {option["status"]}.')
+    if configuration_options:
+        lines.extend(['','Whole-configuration validation (no individual-role attribution):'])
+        for item in configuration_options:
+            pair=item['comparison']
+            lines.append(f'{item["arm"]}: changes {item["changed_roles"]}; {pair["matched_blocks"]} matched blocks; '
+                f'verified run-cells baseline/alternative={pair["baseline_verified_run_cells"]}/{pair["alternative_verified_run_cells"]}; '
+                f'audit-retained blocks={pair["baseline_retained_blocks"]}/{pair["alternative_retained_blocks"]}. Other seeds without a matching baseline remain descriptive replications.')
     lines.extend(['','Audit panels by target profile:'])
     for target in plan['targets']:
         keys=plan['audit'].get('profiles_by_target',{}).get(target,plan['audit']['profiles'])
@@ -141,7 +150,7 @@ def main():
     text='\n'.join(lines)+'\n';tmp=HERE/'RECOMMENDATIONS.txt.tmp';tmp.write_text(text);tmp.replace(HERE/'RECOMMENDATIONS.txt')
     result={'recommendations':rec,'reasons':reason,'physical_attempts':all_calls,'target_attempts':target_calls,
         'liability_usd':data['verification']['liability_usd'],'provisional':True,'combined_configuration_tested':combined_tested,
-        'verified_yield_winner':None,'matched_role_options':options}
+        'verified_yield_winner':None,'matched_role_options':options,'whole_configuration_comparisons':configuration_options}
     tmp=HERE/'recommendations.json.tmp';tmp.write_text(json.dumps(result,indent=2)+'\n');tmp.replace(HERE/'recommendations.json')
     print(text)
 

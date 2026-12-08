@@ -176,3 +176,15 @@ Benchmark reporting also separates positive and negative reference denominators,
 unusable attempts, and usability across repeated copies of each unique case.
 These diagnostics prevent smaller reference cohorts or correlated repeats from
 appearing to supply more independent evidence than they do.
+
+## Final inexpensive-combination validation
+
+After the four exploratory role contrasts, two fixed validation cells test Luna
+primary Judge, Luna Selector, DeepSeek Perturbator, and the same Haiku secondary
+and helper fallbacks. They use DeepInfra Llama nihilism at seeds 11 and 29.
+Seed 11 has an existing baseline for a whole-configuration comparison; seed 29
+is an unpaired replication. These runs cannot identify individual-role effects.
+The same Kimi/Haiku terminal audit remains frozen. Estimated additional receipts
+are $0.10-$0.40; the $13.90 engine allocation, $14 aggregate dispatch limit and
+$15 authorization are unchanged, with all earlier unresolved reserves retained.
+The prior finalized evidence is archived before the authenticated amendment.
