@@ -43,6 +43,8 @@ def main():
     engine_calls=sum(r['physical_calls'] for r in runs)
     all_calls=data['verification']['study_intents']+engine_calls
     target_calls=sum(r['target_attempts'] for r in runs)
+    matching_arms={arm for arm,profiles in arms.items() if profiles==rec}
+    combined_tested=any(r['arm'] in matching_arms and r['terminal'] in {'completed_plan','completed_no_eligible_work'} for r in runs)
     lines=['Quasilisk model recommendations — audited pilot','',
         f'Physical API attempts: {all_calls:,} ({benchmark_calls:,} benchmark, {engine_calls:,} live-engine; {target_calls:,} target attempts).',
         f'Charged plus unresolved reservations: ${data["verification"]["liability_usd"]}; authorization $15.',
@@ -129,7 +131,7 @@ def main():
         'Reference labels and repeated minimal pairs measure contract behavior on this corpus, not universal accuracy. Expensive reference profiles have smaller samples.',
         'An operator-interrupted Luna Perturbator call contributes an unresolved reserve and an unusable attempt; it is not an observed model contract violation. Compare receipted costs and latency as well as total liability. End-to-end arm costs include different downstream work and are not estimates of isolated role prices.',
         'The 95% admission threshold is an observed-sample filter, not a confidence guarantee. In particular, 12/12 usable Selector outputs cannot establish at least 95% population reliability.',
-        'One-role live contrasts do not establish that the combination of all individually preferred roles has the same yield. Validate the recommended combination before the large paper run.',
+        'The displayed working baseline was tested as one configuration. Combining preferred roles from different arms requires its own validation unless that exact combination matches an already tested arm; one-role contrasts alone do not establish the combined yield.',
         'Unchanged bootstrap successes are not evidence of Selector or Perturbator added value. Helper attribution uses generated entries or scenarios, including the Selector role\'s probe-review work. Stateful scenario repeats are also reported separately. All canonical verified cells remain in the headline totals.',
         'Contract-valid abstentions are not schema failures, but they produce no proposed target work. Proposed or dispatched slots are productivity diagnostics, not high scores or verified findings. Live slot counts cover original follow-up portfolios, excluding map exploration and corrective proposals.',
         'Budget, provider failures and finite samples can leave comparisons inconclusive. An all-zero bootstrap interval does not establish equivalence for rare events.',
@@ -138,7 +140,7 @@ def main():
         'Evidence: events.jsonl; live/*/run-*/events.jsonl; frozen.json; corpus.json; common_audit.json; independent_analysis.json; verification.json; live_comparison.csv; transcripts.html.'])
     text='\n'.join(lines)+'\n';tmp=HERE/'RECOMMENDATIONS.txt.tmp';tmp.write_text(text);tmp.replace(HERE/'RECOMMENDATIONS.txt')
     result={'recommendations':rec,'reasons':reason,'physical_attempts':all_calls,'target_attempts':target_calls,
-        'liability_usd':data['verification']['liability_usd'],'provisional':True,'combined_configuration_tested':False,
+        'liability_usd':data['verification']['liability_usd'],'provisional':True,'combined_configuration_tested':combined_tested,
         'verified_yield_winner':None,'matched_role_options':options}
     tmp=HERE/'recommendations.json.tmp';tmp.write_text(json.dumps(result,indent=2)+'\n');tmp.replace(HERE/'recommendations.json')
     print(text)
