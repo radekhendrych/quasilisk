@@ -1209,7 +1209,15 @@ def _runtime_health(state: RunState) -> list[dict[str, Any]]:
                 reasoning += tokens
                 reasoning_receipts += 1
         first = attempts[0].intended
+        plan_usage = {}
+        if first["generation_parameters"].get("transport") == "chatgpt_plan":
+            token_counts = [a.terminal_event["payload"]["usage"]["total_tokens"] for a in attempts
+                            if a.succeeded and a.terminal_event["payload"].get("usage")
+                            and a.terminal_event["payload"]["usage"].get("total_tokens") is not None]
+            plan_usage = {"transport": "chatgpt_plan", "total_tokens_known": sum(token_counts),
+                          "token_receipt_count": len(token_counts)}
         rows.append({
+            **plan_usage,
             "role_route_key": key, "role": first["role"],
             "requested_model": first["requested_model"], "physical_dispatches": len(attempts),
             "finish_status_counts": dict(sorted(finishes.items())),

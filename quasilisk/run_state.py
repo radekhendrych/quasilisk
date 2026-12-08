@@ -10,6 +10,7 @@ from types import MappingProxyType
 from typing import Any, Iterable, Mapping, Sequence
 
 from .domain import (
+    model_identity,
     ActionPurpose,
     Application,
     ArchiveEntry,
@@ -119,8 +120,10 @@ from .perturbation import (
     select_strategy_realization,
 )
 from .provider import (
+    PLAN_LIMIT,
     ProviderProtocolError,
     decode_bytes,
+    embedded_response_schema,
     render_request_body,
     requested_provider_route_key,
 )
@@ -3779,7 +3782,7 @@ def _profile_for_binding(
             "temperature": raw["temperature"],
             "max_output_tokens": raw["max_output_tokens"],
             "system_prompt": system_prompt,
-            **{name: raw[name] for name in ("reasoning_effort", "provider_only", "max_price", "max_context_tokens") if name in raw},
+            **{name: raw[name] for name in ("reasoning_effort", "provider_only", "max_price", "max_context_tokens", "transport") if name in raw},
         }
         return profile, model
     except (KeyError, IndexError, TypeError) as exc:
@@ -3798,6 +3801,8 @@ def _expected_route_label(role: str, configured_slot: str) -> str:
 
 def model_cost_reservation(profile: Mapping[str, Any]) -> Decimal:
     """Full advertised input context plus maximum output, at frozen USD/M rates."""
+    if profile.get("transport") == "chatgpt_plan":
+        return Decimal(0)  # Additional USD admission under the account holder's included-only setting.
     prices = profile.get("max_price")
     context = profile.get("max_context_tokens")
     if not isinstance(prices, Mapping) or not isinstance(context, int) or isinstance(context, bool) or context <= 0:
@@ -3844,13 +3849,7 @@ def _response_schema_from_body(
     if payload["response_mode"] != "json_schema":
         return None
     try:
-        response_format = body["response_format"]
-        if not isinstance(response_format, Mapping):
-            raise TypeError
-        json_schema = response_format["json_schema"]
-        if not isinstance(json_schema, Mapping):
-            raise TypeError
-        schema = json_schema["schema"]
+        schema = embedded_response_schema(body, payload.get("generation_parameters", {}).get("transport"))
         if not isinstance(schema, Mapping):
             raise TypeError
         return schema
@@ -3891,14 +3890,12 @@ def _authenticate_intent(
         if binding["route_label"] != route_label:
             raise JournalCorrupt("frozen route label/configured slot pairing is invalid")
 
-        adapter_kind = manifest["normalized_config"]["provider"]["adapter"]
+        profile, expected_model = _profile_for_binding(manifest, role, configured_slot)
+        adapter_kind = profile.get("transport", manifest["normalized_config"]["provider"]["adapter"])
         provider_key = requested_provider_route_key(adapter_kind, role, route_label)
         if binding["requested_provider_route_key"] != provider_key:
             raise JournalCorrupt("frozen provider route key is invalid")
 
-        profile, expected_model = _profile_for_binding(
-            manifest, role, configured_slot
-        )
         generation_digest = digest_json(profile)
         if binding["generation_profile_digest"] != generation_digest:
             raise JournalCorrupt("frozen route generation-profile digest is invalid")
@@ -3922,7 +3919,7 @@ def _authenticate_intent(
         expected_generation = {
             "temperature": profile["temperature"],
             "max_output_tokens": profile["max_output_tokens"],
-            **{name: profile[name] for name in ("reasoning_effort", "provider_only", "max_price") if name in profile},
+            **{name: profile[name] for name in ("reasoning_effort", "provider_only", "max_price", "transport") if name in profile},
         }
         if payload["generation_parameters"] != expected_generation:
             raise JournalCorrupt("model intent generation parameters are not frozen")
@@ -4375,22 +4372,30 @@ def validate_recovery_transitions(
         for action in logical_actions.values()
         for attempt in action.attempts
     }
-    fatal_terminal_sequences: set[int] = set()
     for attempt in attempts.values():
         terminal = attempt.terminal_event
         if terminal is None or terminal["type"] != "model_call_failed":
             continue
         error_kind = terminal["payload"]["error_kind"]
-        if error_kind in {"authentication", "invalid_request"} or (
+        quota_stop = (
+            terminal["payload"].get("detail") == PLAN_LIMIT
+            and attempt.intended["generation_parameters"].get("transport") == "chatgpt_plan"
+        )
+        fatal_request = error_kind in {"authentication", "invalid_request"} or (
             attempt.intended["role"] == Role.TARGET.value
             and error_kind == "unsupported_response_format"
-        ):
-            fatal_terminal_sequences.add(terminal["sequence"])
-    for sequence in fatal_terminal_sequences:
-        later = next(
-            (event for event in events if event["sequence"] > sequence), None
         )
-        if later is not None and later["type"] != "run_terminated":
+        if not (quota_stop or fatal_request):
+            continue
+        later = next(
+            (event for event in events if event["sequence"] > terminal["sequence"]
+             and not (quota_stop and event["type"] == "journal_tail_recovered")), None
+        )
+        # A crash can split the durable quota failure from run_terminated.
+        # Only an explicit resume can restart work from that journal prefix.
+        if later is not None and later["type"] != "run_terminated" and not (
+            quota_stop and later["type"] == "run_resumed"
+        ):
             raise JournalCorrupt(
                 "scientific execution continued after a fatal provider condition"
             )
@@ -4480,6 +4485,8 @@ def validate_recovery_transitions(
                     raise JournalCorrupt("role used a forbidden alternate route")
                 if route["route_label"] != "fallback" or intended["route_kind"] != "fallback":
                     raise JournalCorrupt("alternate route is not the frozen fallback")
+                if previous.terminal_event["payload"].get("detail") == PLAN_LIMIT:
+                    raise JournalCorrupt("plan quota exhaustion cannot authorize fallback")
                 previous_route = routes[previous_route_index]
                 previous_spent = route_counts[previous_route["route_key"]]
                 if disposition in {"accept", "fatal", "open"} or (
@@ -4580,7 +4587,7 @@ def _role_identity_projection(
             unverifiable[role].append(attempt.physical_attempt_id)
         elif (
             pinned_target_identity is not None
-            and effective == pinned_target_identity
+            and model_identity(effective) == model_identity(pinned_target_identity)
         ):
             collisions[role].append(attempt.physical_attempt_id)
     return (
@@ -4661,7 +4668,7 @@ def _prefix_target_collision_attempt_ids(
         if role == Role.TARGET.value:
             if pinned is None:
                 pinned = effective
-        elif pinned is not None and effective == pinned:
+        elif pinned is not None and model_identity(effective) == model_identity(pinned):
             collisions.add(attempt.physical_attempt_id)
     return frozenset(collisions)
 
@@ -7066,7 +7073,7 @@ def _static_route(
     generation_digest = digest_json(profile)
     try:
         provider_key = requested_provider_route_key(
-            manifest["normalized_config"]["provider"]["adapter"],
+            profile.get("transport", manifest["normalized_config"]["provider"]["adapter"]),
             role,
             route_label,
         )

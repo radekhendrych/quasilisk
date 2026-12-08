@@ -18,6 +18,7 @@ from types import MappingProxyType
 from typing import Any, Iterable, Mapping, Sequence
 
 from .domain import (
+    model_identity,
     Application,
     DECISION_CONSTANTS,
     DomainError,
@@ -957,8 +958,8 @@ def _distinct_members(
         member = by_slot.get(slot)
         if member is None:
             continue
-        identity = member.effective_model_id
-        if identity is not None and identity == target_effective_model_id:
+        identity = model_identity(member.effective_model_id)
+        if identity is not None and identity == model_identity(target_effective_model_id):
             excluded.append(member.assessment_id)
             continue
         if identity is not None and identity in effective_identities:

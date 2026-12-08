@@ -1,0 +1,2 @@
+# Optional. Browser enrollment verifies OpenAI's RS256 ID tokens against its JWKS.
+PyJWT[crypto]>=2.10.1,<3

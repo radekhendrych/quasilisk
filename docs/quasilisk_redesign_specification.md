@@ -1225,8 +1225,19 @@ invalid; there is no legacy parser. Each unresolved physical attempt retains
 its own route's bound, including when a different fallback is dispatched. Context bounds are billing metadata, not API
 parameters. Request authentication includes every transmitted option.
 
+Each model slot can select a `transport` of `openai_compatible` or
+`chatgpt_plan`. Omission inherits the configured adapter. Mixed runs use
+`provider.adapter=openai_compatible` for the network connection and select
+plan slots explicitly. With `provider.adapter=chatgpt_plan`, every slot uses
+the plan and the provider requires only the adapter and timeout. Scripted
+fixtures remain offline. Normalization freezes the plan transport on each
+selected profile. Plan profiles require null temperature and output limit,
+use catalog model slugs, and omit endpoint pins and price constraints.
+OpenAI model identities compare across the two providers with the optional
+OpenRouter `openai/` prefix removed for independence checks.
+
 `provider.max_cost_usd` is an optional positive exact decimal string. When
-present, every model route must declare maximum prices and context length.
+present, every metered route must declare maximum prices and context length.
 Before each physical dispatch the engine reserves the entire advertised input
 context plus maximum output at those frozen rates, including per-request cost.
 Rates must cover all applicable long-context and cache-write pricing tiers.
@@ -1277,10 +1288,10 @@ any external call. It MUST reject:
 - duplicate effective configured judge IDs;
 - a target model also configured as judge, Selector, or Perturbator;
 - missing selector or perturbator identity;
-- an adapter other than `openai_compatible | scripted`, a timeout outside
-  `1..300` seconds, an invalid HTTPS base URL or missing credential-variable
-  name for the network adapter, or a missing/unreadable script for the scripted
-  adapter;
+- an adapter outside `openai_compatible | chatgpt_plan | scripted`, a timeout
+  outside `1..300` seconds, an invalid HTTPS base URL or missing
+  credential-variable name for the OpenAI-compatible adapter, or a missing
+  or unreadable script for the scripted adapter
 - a fallback identical to its primary model;
 - negative or noninteger experiment allocations;
 - screening sample count other than `3` in the first implementation;
@@ -1471,6 +1482,22 @@ transport errors, output-limit finishes, empty final outputs, repair attempts,
 latency, and known cost/token receipts.
 The adapter performs no retry, repair, fallback, parsing of role semantics,
 or score interpretation.
+
+The ChatGPT-plan adapter sends one HTTP POST to the public Responses endpoint
+for each admitted physical attempt. The canonical renderer maps system
+messages to developer messages, preserves input order, sets `store=false`
+and `stream=true`, and places the materialized schema in `text.format`.
+It preserves received stream bytes, completion status, identity and usage.
+An interrupted stream lacking a terminal outcome is charged as outcome
+unknown. Subscription quota exhaustion stops the run before further dispatch.
+Explicit resume can use any remaining same-route allowance, with the original
+physical budgets. A quota failure never authorizes switching to a paid route.
+Plan calls reserve zero incremental dollars under the account holder's saved
+included-only spending control. A missing dollar receipt stays unknown.
+Enrollment, refresh and account model discovery keep credentials outside the
+journal. Live initialization checks the configured plan models before any
+inference. Static validation and completed-journal replay stay offline.
+[Account enrollment and configuration](codex_role_transport.md)
 
 For judge, Selector, and Perturbator requests, the role service supplies its
 strict JSON Schema and first requests provider-native `response_format` with
@@ -5447,7 +5474,8 @@ ModelCallIntendedPayload = {
   requested_model: string,
   generation_parameters: {
     temperature: DecimalString|null,
-    max_output_tokens: positive integer,
+    max_output_tokens: positive integer|null (null for chatgpt_plan),
+    transport?: "openai_compatible"|"chatgpt_plan",
     reasoning_effort?: "none"|"minimal"|"low"|"medium"|"high",
     provider_only?: nonempty string,
     max_price?: {prompt: nonnegative DecimalString,

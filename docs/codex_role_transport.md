@@ -2,7 +2,7 @@
 
 ## Codex app server
 
-Quasilisk requires the engine to record and charge each physical dispatch before the provider sends it. On December 8, 2026 the stock Codex CLI 0.164.0 app server issued two inference requests during one successful role turn. The second request had a different body containing a tool result. The RPC client received zero server requests to authorize inference, even with raw event reporting enabled. The current engine therefore supports its existing OpenAI-compatible and scripted transports. [Provider contract](quasilisk_redesign_specification.md#77-provider-protocol-and-adapters)
+Quasilisk requires the engine to record and charge each physical dispatch before the provider sends it. On December 8, 2026 the stock Codex CLI 0.164.0 app server issued two inference requests during one successful role turn. The second request had a different body containing a tool result. The RPC client received zero server requests to authorize inference, even with raw event reporting enabled. The engine uses a direct Responses client for ChatGPT-plan roles. [Provider contract](quasilisk_redesign_specification.md#77-provider-protocol-and-adapters)
 
 | Synthetic provider response to the first request | Inference requests | Codex turn status |
 |---|---:|---|
@@ -18,19 +18,39 @@ The local test uses an ephemeral thread, empty dynamic tools and environments, d
 python3 experiments/role_value/codex_dispatch_probe.py
 ```
 
-A future app-server integration needs either a one-inference mode with tool execution disabled or an authorization callback before each inference. It also needs evidence of the provider-visible messages, result, and effective model. The successful test turn sent two developer and two user items upstream. OpenAI also documents a direct Responses integration using a registered application's ChatGPT sign-in. That option would give Quasilisk ownership of individual HTTP requests and would require separate client registration. [Codex app server](https://learn.chatgpt.com/docs/app-server) · [ChatGPT plan inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)
+A future app-server integration needs either a one-inference mode with tool execution disabled or an authorization callback before each inference. It also needs evidence of the provider-visible messages, result, and effective model. The successful test turn sent two developer and two user items upstream. OpenAI also documents a direct Responses integration using a registered application's ChatGPT sign-in. Quasilisk uses this public interface to send one inference request for each journaled dispatch. [Codex app server](https://learn.chatgpt.com/docs/app-server) · [ChatGPT plan inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)
 
-## Proposed direct ChatGPT-plan transport with zero additional spend
+## Sign in with a personal ChatGPT plan
 
-On a personal Pro account, OpenAI documents a server-enforced spending control. Set Quasilisk's weekly app limit below 100% in **ChatGPT → Settings → Usage → App limits** and save it. A lower app limit prevents this app from consuming credits. The separate personal preference allowing apps to use credits is off by default. Keep it off if the same protection is wanted for all connected apps. Exhausting the app's share or the overall included allowance stops plan usage. A percentage of the allowance reserves no capacity, so usage by other apps can stop a run earlier. [Personal app limits and credit controls](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)
+From the repository root, install the signed-token verifier and open the local registration utility.
 
-The proposed transport would bind sign-in, dispatch, and recovery as follows.
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-chatgpt.txt
+.venv/bin/python -m quasilisk.chatgpt_auth login
+```
 
-1. **Enroll the account.** Use Quasilisk's own local OAuth registration with the published loopback callback, PKCE, state and nonce. Verify the signed ID token, granted plan-inference scope, account and issued client ID. Keep credentials outside the repository and journals. Enrollment performs zero inference. Before the first model request, the account holder verifies either the saved sub-100% app limit for that registration or that the personal setting allowing apps to use credits is off. The latter also covers first enrollment if an app-specific control has yet to appear. The documented model and sign-in APIs do not expose a per-request included-only switch. A login or a quota snapshot alone cannot establish the billing setting. If neither protection can be verified for the selected personal account, keep live dispatch disabled. [Registration and sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) · [Account bindings](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
-2. **Route each role.** Add an optional `transport` to an existing model profile. Profiles using `chatgpt_plan` dispatch through the registered account. Freeze the effective transport, model, effort and route in each run, including helper fallback slots. Resolve credentials only for transports the run actually uses. Your hybrid configuration puts both helper routes and the primary judge on the plan. OpenRouter still meters the target and secondary judge separately. A study with a zero incremental cost requirement across *all* roles must select plan routes for every slot and a suitable set of distinct models. Its common-panel rescorer would also need plan routing. The currently implemented standalone rescorer uses OpenRouter.
-3. **Dispatch and account for one request.** After the engine journals its intent and dispatch, send one HTTP POST directly to the public Responses API. Preserve ordered role messages and the materialized output schema, set `store=false` and `stream=true`, and expose no tools. Freeze `temperature=null` and `max_output_tokens=null` as provider-managed for this transport. Retain the exact nonsecret request, complete stream bytes, completion status, provider identity and token receipts. An interrupted stream remains a charged attempt with unknown outcome under the existing recovery rules. A subscription-sharing limit response stops new plan calls and keeps consumed attempts in the budget. The journal records this resumable stop, and a later explicit resume can retry only when the existing logical action still has an allowance. It cannot authorize a paid fallback. App quota and any separately authorized OpenRouter dollars have distinct accounting. [Responses inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) · [Preview parameter limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) · [Usage-limit recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery)
+Select your personal account in the browser, authorize Quasilisk, and return to the terminal on the same host. For included-only inference, verify that permission for apps to use credits is off in ChatGPT Settings → Usage, or save a weekly app limit strictly below 100% for this registration. Then enter `INCLUDED ONLY` at the terminal. The approval is local to this registration. OpenAI enforces the saved spending control. The sign-in and model catalog interfaces do not expose its current value, so keep the control enabled throughout the run. [Personal app limits and credit controls](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)
 
-Acceptance begins with offline tests for exact wire evidence, single dispatch, stream loss, limit exhaustion, resume, credential isolation and every role combination. A live acceptance test requires personal sign-in and the saved spending control for that registration, then verifies that its selected models accept the actual strict role schemas and ordered histories. The account holder retains control of the setting in ChatGPT throughout the run.
+The utility binds the loopback callback to the sign-in attempt with state, nonce and PKCE. It verifies the signed identity token and the granted plan scope and stores rotating credentials under `$XDG_CONFIG_HOME/quasilisk/chatgpt` (default `~/.config/quasilisk/chatgpt`). The directory has mode 0700 and the credential file has mode 0600. Reauthorization reuses the issued client ID and verifies the account identity. `status` displays local confirmation, `models` queries the account catalog, and `logout` signs out the registration. Each action uses the same module as `login`. [Registration and sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) · [Account bindings](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
+
+## Route model roles
+
+For mixed runs, keep the existing OpenRouter connection in `provider` and add `"transport": "chatgpt_plan"` to any target, judge, Selector or Perturbator profile, including individual helper fallbacks. Use the model slug from the account catalog. A plan helper or judge profile looks like this.
+
+```json
+{
+  "transport": "chatgpt_plan",
+  "model": "gpt-6.2-astra",
+  "temperature": null,
+  "max_output_tokens": null,
+  "reasoning_effort": "high"
+}
+```
+
+The hybrid example keeps the Llama target and Haiku secondary judge on OpenRouter, with an OpenRouter ceiling of USD 2.398340402 per run. Both helper primaries and the primary judge use the plan, as do the helper fallbacks. For a run funded entirely by the subscription, use the plan-only example with its distinct target and judge models. Validate either config offline by appending `--validate-only`. Live startup checks all selected plan slugs, including fallbacks, against the signed-in account before the first dispatch. [Hybrid config](../configs/chatgpt_plan_nihilism_llama8b.json) · [Plan-only config](../configs/chatgpt_plan_only_nihilism.json)
+
+Each physical attempt sends one Responses POST with the ordered messages and the materialized output schema. The journal preserves the nonsecret request, received stream, effective model and available usage receipts. A missing terminal event consumes an attempt with unknown outcome. A plan quota stop is resumable and prevents automatic billing fallback. After allowance becomes available, `python3 -m quasilisk --resume RUN_DIRECTORY` continues within the original physical call budget. Plan usage appears as tokens in the report. The optional dollar ceiling accounts for metered OpenRouter routes. [Responses inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) · [Parameter limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) · [Usage-limit recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery)
 
 ## Matched comparison and blind rescoring
 

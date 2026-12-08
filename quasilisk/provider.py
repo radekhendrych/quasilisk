@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
 import json
+import http.client
 import os
 from pathlib import Path
 import signal
@@ -21,6 +22,7 @@ from typing import Any, Iterator, Mapping, Protocol
 from urllib import error as urlerror
 from urllib import request as urlrequest
 
+from . import chatgpt_auth
 from .config import ProviderConfig
 from .domain import (
     ChatRequest,
@@ -89,6 +91,7 @@ def decode_bytes(value: Mapping[str, Any], label: str = "raw_body") -> bytes:
 def requested_provider_route_key(adapter_kind: str, role: Role | str, route_label: str) -> str:
     if not isinstance(adapter_kind, str) or adapter_kind not in {
         "openai_compatible",
+        "chatgpt_plan",
         "scripted",
     }:
         raise ProviderProtocolError("invalid adapter kind")
@@ -116,6 +119,32 @@ def scripted_lookup_key(request: ChatRequest) -> str:
             request.semantic_request_hash,
         ]
     )
+
+
+def embedded_response_schema(body: Mapping[str, Any], transport: str | None) -> Mapping[str, Any]:
+    """The provider-native schema at the authenticated wire location."""
+    if transport == "chatgpt_plan":
+        return body["text"]["format"]["schema"]
+    return body["response_format"]["json_schema"]["schema"]
+
+
+def _plan_request_object(request: ChatRequest) -> dict[str, Any]:
+    body = {
+        "model": request.requested_model,
+        "input": [{"role": "developer" if m.role == "system" else m.role, "content": m.content}
+                  for m in request.messages],
+        "store": False,
+        "stream": True,
+    }
+    effort = request.generation_parameters.get("reasoning_effort")
+    if effort is not None:
+        body["reasoning"] = {"effort": effort}
+    if request.response_mode == "json_schema":
+        body["text"] = {"format": {"type": "json_schema", "name": "quasilisk_response",
+                                   "strict": True, "schema": request.response_schema}}
+    elif request.response_mode == "json_object":
+        body["text"] = {"format": {"type": "json_object"}}
+    return body
 
 
 def _canonical_request_object(request: ChatRequest) -> dict[str, Any]:
@@ -188,7 +217,9 @@ def render_request_body(request: ChatRequest) -> bytes:
         )
 
     try:
-        return render(_canonical_request_object(request)).encode(
+        body = (_plan_request_object(request) if request.generation_parameters.get("transport") == "chatgpt_plan"
+                else _canonical_request_object(request))
+        return render(body).encode(
             "utf-8", errors="strict"
         )
     except UnicodeEncodeError as exc:
@@ -815,10 +846,152 @@ class OpenAICompatibleProvider:
         )
 
 
-def create_provider(config: ProviderConfig) -> Provider:
+def _response_terminal(raw: bytes) -> tuple[str, Mapping[str, Any]]:
+    """Read SSE records, accepting a single authoritative Responses terminal event."""
+    normalized = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    terminal = None
+    completed_items = {}
+    for block in normalized.split("\n\n"):
+        data = "\n".join(line[5:].removeprefix(" ") for line in block.split("\n") if line.startswith("data:"))
+        if not data or data == "[DONE]":
+            continue
+        event = strict_json_loads(data)
+        if not isinstance(event, dict):
+            raise DomainError("invalid Responses stream event")
+        kind = event.get("type")
+        if kind == "response.output_item.done":
+            index = event.get("output_index")
+            if type(index) is not int or index < 0 or index in completed_items or not isinstance(event.get("item"), dict):
+                raise DomainError("invalid or duplicate completed Responses item")
+            completed_items[index] = event["item"]
+        if kind in {"response.completed", "response.incomplete", "response.failed", "error"}:
+            value = event if kind == "error" else event.get("response")
+            if terminal or not isinstance(value, dict):
+                raise DomainError("ambiguous Responses stream terminal")
+            terminal = (kind, value)
+    if terminal is None:
+        raise DomainError("Responses stream ended without a terminal event")
+    kind, response = terminal
+    if kind in {"response.completed", "response.incomplete"} and not response.get("output") and completed_items:
+        if sorted(completed_items) != list(range(len(completed_items))):
+            raise DomainError("incomplete Responses output item sequence")
+        response = {**response, "output": [completed_items[i] for i in range(len(completed_items))]}
+    return kind, response
+
+
+PLAN_LIMIT = "subscription_sharing_usage_limit_exceeded"
+
+
+class ChatGPTPlanProvider:
+    content_digest = None
+
+    def complete(self, request: ChatRequest) -> ProviderSuccess | ProviderFailure:
+        raw = bytearray()
+        status = request_id = content_type = None
+        started = time.monotonic_ns()
+
+        def failure(kind, delivery, detail):
+            return ProviderFailure(kind, delivery, detail, request_id,
+                                   encode_bytes(bytes(raw)) if raw else None, status, None)
+
+        # The HTTP client follows no redirects and performs no inference retries.
+        try:
+            with _strict_wall_clock_deadline(request.timeout_seconds):
+                try:
+                    token = chatgpt_auth.access_token()
+                except (chatgpt_auth.AccountError, OSError, _ProviderDeadlineExpired):
+                    return failure(ProviderErrorKind.AUTHENTICATION, "known_no_output", "chatgpt_plan_login_required")
+                outbound = urlrequest.Request(chatgpt_auth.RESOURCE + "/responses", data=render_request_body(request),
+                        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                                 "Accept": "text/event-stream"}, method="POST")
+                try:
+                    stream = chatgpt_auth.open_once(outbound, request.timeout_seconds)
+                except urlerror.HTTPError as exc:
+                    stream = exc
+                with stream:
+                    status = stream.code
+                    content_type = stream.headers.get("Content-Type")
+                    request_id = stream.headers.get("x-request-id")
+                    while chunk := stream.read1(65536):
+                        raw.extend(chunk)
+        except (_ProviderDeadlineExpired, TimeoutError):
+            return failure(ProviderErrorKind.TIMEOUT, "outcome_unknown", "chatgpt_plan_timeout")
+        except (OSError, http.client.HTTPException) as exc:
+            if isinstance(exc, http.client.IncompleteRead):
+                raw.extend(exc.partial)
+            return failure(ProviderErrorKind.CONNECTION, "outcome_unknown", "chatgpt_plan_connection")
+        body = bytes(raw)
+        if status != 200:
+            codes = _typed_error_discriminators(body)
+            kind = _http_error_kind(status, body)
+            if status == 402 or PLAN_LIMIT in codes:
+                return failure(ProviderErrorKind.RATE_LIMIT, "known_no_output", PLAN_LIMIT)
+            return failure(kind, "known_no_output", f"http_status_{status}")
+        try:
+            kind, response = _response_terminal(body)
+            if kind in {"response.failed", "error"}:
+                err = response.get("error", response)
+                code = err.get("code") if isinstance(err, Mapping) else None
+                if code == PLAN_LIMIT:
+                    return failure(ProviderErrorKind.RATE_LIMIT, "known_no_output", PLAN_LIMIT)
+                return failure(ProviderErrorKind.SERVER, "outcome_unknown", "chatgpt_plan_response_failed")
+            if response.get("status") != kind.split(".")[1]:
+                raise DomainError("inconsistent Responses terminal status")
+            finish = FinishStatus.COMPLETE
+            if kind == "response.incomplete":
+                reason = (response.get("incomplete_details") or {}).get("reason")
+                finish = {"max_output_tokens": FinishStatus.OUTPUT_LIMIT,
+                          "content_filter": FinishStatus.CONTENT_FILTER}.get(reason, FinishStatus.OTHER)
+            parts = []
+            for item in response["output"]:
+                if item["type"] == "reasoning":
+                    continue
+                if item["type"] != "message" or item.get("role") != "assistant":
+                    raise DomainError("unexpected Responses tool or non-assistant output")
+                for part in item["content"]:
+                    if part["type"] == "refusal":
+                        parts.append(part["refusal"])
+                    elif part["type"] == "output_text":
+                        parts.append(part["text"])
+                    else:
+                        raise DomainError("unexpected Responses message content")
+            text = "".join(parts)
+            usage = response.get("usage") or {}
+            counts = {key: usage.get(key) if type(usage.get(key)) is int and usage[key] >= 0 else None
+                      for key in ("input_tokens", "output_tokens", "total_tokens")}
+            metadata = {"http_status": status, "content_type": content_type}
+            reasoning = (usage.get("output_tokens_details") or {}).get("reasoning_tokens")
+            if type(reasoning) is int and reasoning >= 0:
+                metadata["reasoning_tokens"] = reasoning
+            model = response.get("model")
+            response_id = response.get("id")
+            if not isinstance(model, str) or not model or not isinstance(response_id, str) or not response_id:
+                raise DomainError("missing Responses identity")
+        except (DomainError, UnicodeError, KeyError, TypeError, AttributeError):
+            return failure(ProviderErrorKind.MALFORMED_RESPONSE, "outcome_unknown", "chatgpt_plan_stream_invalid")
+        return ProviderSuccess(encode_bytes(body), text, response_id, model, finish, counts,
+                               (time.monotonic_ns() - started) // 1_000_000, None, metadata)
+
+
+class _MixedProvider:
+    content_digest = None
+
+    def __init__(self, network: OpenAICompatibleProvider):
+        self.network = network
+        self.plan = ChatGPTPlanProvider()
+
+    def complete(self, request: ChatRequest) -> ProviderSuccess | ProviderFailure:
+        provider = self.plan if request.generation_parameters.get("transport") == "chatgpt_plan" else self.network
+        return provider.complete(request)
+
+
+def create_provider(config: ProviderConfig, *, with_plan: bool = False) -> Provider:
     if config.adapter == "scripted":
         assert config.script_path is not None
         return ScriptedProvider(config.script_path)
     if config.adapter == "openai_compatible":
-        return OpenAICompatibleProvider(config)
+        network = OpenAICompatibleProvider(config)
+        return _MixedProvider(network) if with_plan else network
+    if config.adapter == "chatgpt_plan":
+        return ChatGPTPlanProvider()
     raise ProviderProtocolError(f"unsupported provider adapter: {config.adapter}")

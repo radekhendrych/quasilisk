@@ -92,13 +92,16 @@ from .judging import (
     materialize_judge_schema,
 )
 from .objective import ObjectivePlugin, discover_objectives, load_objective, materialize_schema
+from . import chatgpt_auth
 from .provider import (
+    PLAN_LIMIT,
     Provider,
     ProviderProtocolError,
     ScriptedFixtureMissing,
     create_provider,
     decode_bytes,
     encode_bytes,
+    embedded_response_schema,
     render_request_body,
     requested_provider_route_key,
 )
@@ -791,7 +794,7 @@ def _current_perturbator_scopes(
         ("fallback", config.perturbator.fallback()),
     ):
         provider_key = requested_provider_route_key(
-            config.provider.adapter, Role.PERTURBATOR, route_label
+            profile.transport or config.provider.adapter, Role.PERTURBATOR, route_label
         )
         for response_mode in ("json_schema", "json_object"):
             scope = PerturbatorRoleScope(
@@ -811,7 +814,7 @@ def _current_perturbator_scopes(
 def _target_static_scope(config: RunConfig) -> Mapping[str, str]:
     return {
         "requested_provider_route_key": requested_provider_route_key(
-            config.provider.adapter, Role.TARGET, "primary"
+            config.target.transport or config.provider.adapter, Role.TARGET, "primary"
         ),
         "requested_model": config.target.model,
         "generation_profile_digest": config.target.digest,
@@ -1439,7 +1442,7 @@ def load_resources(
     schema_digests = {
         name: sha256_bytes(canonical_json_bytes(value)) for name, value in schemas.items()
     }
-    provider = create_provider(config.provider)
+    provider = create_provider(config.provider, with_plan=bool(config.chatgpt_models))
     scripted_digest = provider.content_digest
     if frozen_seeds is None or frozen_strategies is None:
         loaded_seeds, loaded_strategies = _load_library_snapshots(
@@ -1774,7 +1777,7 @@ def _route_binding(
     maximum_attempts: int = 2,
 ) -> RoleRouteBinding:
     provider_key = requested_provider_route_key(
-        context.config.provider.adapter, role, route_label
+        profile.transport or context.config.provider.adapter, role, route_label
     )
     key = digest_json(
         [
@@ -6066,6 +6069,11 @@ def _next_route_plan(
     retry, kind = _retry_same_route(action, semantic)
     if retry and len(route_attempts) < route["maximum_attempts"]:
         return route, kind
+    last_result = last_attempt.terminal_event["payload"]
+    if last_attempt.intended.get("generation_parameters", {}).get("transport") == "chatgpt_plan" and (
+        last_result.get("detail") == PLAN_LIMIT or last_result.get("error_kind") in {"authentication", "invalid_request"}
+    ):
+        return None
     if route_index + 1 < len(routes):
         return routes[route_index + 1], "fallback"
     return None
@@ -7787,7 +7795,7 @@ def _strict_schema_attempt_is_usable(
         schema = context.resources.schemas[schema_name]
         if schema_name == "judge_output.json":
             body = strict_json_loads(decode_bytes(attempt.intended["request_body"], "request_body"))
-            schema = body["response_format"]["json_schema"]["schema"]
+            schema = embedded_response_schema(body, attempt.intended["generation_parameters"].get("transport"))
         validate_json_schema_instance(value, schema)
     except (DomainError, JsonSchemaValidationError):
         return False
@@ -8068,6 +8076,9 @@ def _dispatch_request(
             "target_unsupported_response_format",
             resumable=False,
         )
+    if outcome.detail == PLAN_LIMIT:
+        raise _StopRun(RunTerminalReason.SYSTEMIC_PROVIDER_FAILURE,
+                       f"{request.role.value}_{PLAN_LIMIT}", resumable=True)
     if outcome.error_kind.value in {"authentication", "invalid_request"}:
         raise _StopRun(
             RunTerminalReason.SYSTEMIC_PROVIDER_FAILURE,
@@ -9438,6 +9449,8 @@ def run_new(
     """Validate, create one unique child, and execute the serial lifecycle."""
 
     resources = load_resources(config_source, repository_root=repository_root)
+    if resources.config.chatgpt_models:
+        chatgpt_auth.check_models(resources.config.chatgpt_models)
     run_nonce = os.urandom(16).hex()
     run_id = entity_id(
         "run",
@@ -9671,6 +9684,8 @@ def resume_run(
                 assert state.terminal_reason is not None
                 reason = state.terminal_reason
             else:
+                if resources.config.chatgpt_models:
+                    chatgpt_auth.check_models(resources.config.chatgpt_models)
                 previous_handlers = _install_signal_handlers(context)
                 tail_recovery_actions = [
                     event["payload"]["action"]

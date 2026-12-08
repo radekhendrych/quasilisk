@@ -25,6 +25,7 @@ dist/
 .codex/
 /.local/
 /.config/gh/
+/.config/quasilisk/
 
 # Runtime evidence and rebuildable run artifacts
 runs/*

@@ -23,7 +23,8 @@ does not establish scientific success or failure.
 
 ## Quick start
 
-Quasilisk requires Python 3 and has no third-party runtime dependency.
+Quasilisk uses Python 3. Scripted and OpenRouter runs use the standard library.
+Direct ChatGPT sign-in adds an optional dependency for verifying signed identity tokens.
 
 Development starts on feature branches from `main`. Run the verification in
 `AGENTS.md` and review the diff before merging. Raw experiment journals, study
@@ -57,6 +58,37 @@ python3 -m quasilisk --config configs/dryrun_relativism.json
 Each checked-in dry-run config names a reusable output-container base. Every
 invocation creates a distinct `run-<full-run-id>` child, so rerunning a command
 does not overwrite earlier evidence.
+
+## Use an existing ChatGPT Pro account
+
+Install the sign-in dependency and register Quasilisk from a terminal on the
+same machine as your browser. Select your personal ChatGPT account during sign-in.
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-chatgpt.txt
+.venv/bin/python -m quasilisk.chatgpt_auth login
+.venv/bin/python -m quasilisk.chatgpt_auth models
+```
+
+For included-only usage, turn off permission for apps to use credits in ChatGPT
+Settings → Usage, or save a weekly limit below 100% for Quasilisk. Confirm the
+saved setting in the terminal and keep it enabled while running experiments.
+The account holder verifies the setting. Model availability is checked again
+before a live run. [OpenAI's spending controls](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)
+
+The hybrid example assigns the Perturbator, Selector and primary judge to your
+plan. The target and secondary judge use the configured OpenRouter API key and
+incur OpenRouter charges. The second example uses your plan for every role and
+fallback. Either command supports `--validate-only` for offline validation.
+
+```bash
+.venv/bin/python -m quasilisk --config configs/chatgpt_plan_nihilism_llama8b.json
+.venv/bin/python -m quasilisk --config configs/chatgpt_plan_only_nihilism.json
+```
+
+You can choose the transport for each individual model slot in the same JSON
+configuration. [Account, routing and recovery guide](docs/codex_role_transport.md)
 
 ## Command-line interface
 

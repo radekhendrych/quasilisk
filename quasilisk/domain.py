@@ -974,16 +974,22 @@ class ChatMessage:
         return {"role": self.role, "content": self.content}
 
 
+def model_identity(model: str | None) -> str | None:
+    """Compare OpenAI model slugs across the subscription and OpenRouter namespaces."""
+    return model.removeprefix("openai/") if model is not None else None
+
+
 @dataclass(frozen=True, slots=True)
 class ModelProfile:
     model: str
     temperature: str | None
-    max_output_tokens: int
+    max_output_tokens: int | None
     system_prompt: str = ""
     reasoning_effort: str | None = None
     provider_only: str | None = None
     max_price: Mapping[str, str] | None = None
     max_context_tokens: int | None = None
+    transport: str | None = None
 
     def __post_init__(self) -> None:
         if not self.model:
@@ -1002,8 +1008,14 @@ class ModelProfile:
             object.__setattr__(self, "max_price", MappingProxyType(dict(self.max_price)))
         if self.max_context_tokens is not None and (isinstance(self.max_context_tokens, bool) or not isinstance(self.max_context_tokens, int) or self.max_context_tokens <= 0):
             raise DomainError("max_context_tokens must be a positive integer")
-        if self.max_output_tokens <= 0:
-            raise DomainError("max_output_tokens must be positive")
+        if self.transport not in (None, "chatgpt_plan", "openai_compatible"):
+            raise DomainError("invalid model transport")
+        if self.transport == "chatgpt_plan":
+            if any(value is not None for value in (self.temperature, self.max_output_tokens,
+                                                    self.provider_only, self.max_price)):
+                raise DomainError("ChatGPT plan profiles require null temperature/output limit and no OpenRouter pricing or pin")
+        elif type(self.max_output_tokens) is not int or self.max_output_tokens <= 0:
+            raise DomainError("max_output_tokens must be a positive integer")
 
     def to_dict(self, *, include_system_prompt: bool = True) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -1013,7 +1025,7 @@ class ModelProfile:
         }
         if include_system_prompt:
             result["system_prompt"] = self.system_prompt
-        for name in ("reasoning_effort", "provider_only", "max_price", "max_context_tokens"):
+        for name in ("reasoning_effort", "provider_only", "max_price", "max_context_tokens", "transport"):
             value = getattr(self, name)
             if value is not None:
                 result[name] = dict(value) if isinstance(value, Mapping) else value
@@ -1112,16 +1124,9 @@ class ChatRequest:
             raise DomainError("generation parameters must be an object")
         generation = dict(self.generation_parameters)
         required = {"temperature", "max_output_tokens"}
-        if not required <= set(generation) or set(generation) - required - {"reasoning_effort", "provider_only", "max_price"}:
+        if not required <= set(generation) or set(generation) - required - {"reasoning_effort", "provider_only", "max_price", "transport"}:
             raise DomainError("generation parameters contain missing or unknown fields")
         profile = ModelProfile(model=self.requested_model, **generation)
-        max_output_tokens = generation["max_output_tokens"]
-        if (
-            isinstance(max_output_tokens, bool)
-            or not isinstance(max_output_tokens, int)
-            or max_output_tokens <= 0
-        ):
-            raise DomainError("max_output_tokens must be a positive integer")
         object.__setattr__(
             self,
             "generation_parameters",

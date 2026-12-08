@@ -584,13 +584,12 @@ def _validate_payload(
         _nonempty_text(obj["requested_model"], "requested model")
         generation = _exact_keys(
             obj["generation_parameters"],
-            {"temperature", "max_output_tokens"} | (set(obj["generation_parameters"]) & {"reasoning_effort", "provider_only", "max_price"}),
+            {"temperature", "max_output_tokens"} | (set(obj["generation_parameters"]) & {"reasoning_effort", "provider_only", "max_price", "transport"}),
             "generation parameters",
         )
         if generation["temperature"] is not None:
             _decimal_string(generation["temperature"], "temperature")
         ModelProfile(model=obj["requested_model"], **generation)
-        _positive_int(generation["max_output_tokens"], "max output tokens")
         if obj["response_mode"] not in {"text", "json_schema", "json_object"}:
             raise JournalCorrupt("invalid response mode")
         if obj["response_schema_digest"] is not None:

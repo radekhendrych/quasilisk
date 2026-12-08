@@ -33,7 +33,8 @@ def matched_controls(manifest):
     """Compare frozen scientific inputs, allowing only the treatment and run administration."""
     config = deepcopy(manifest['normalized_config'])
     del config['output_directory']
-    if config['provider']['adapter'] == 'openai_compatible' and not config['models']['target'].get('provider_only'):
+    target = config['models']['target']
+    if target.get('transport', config['provider']['adapter']) == 'openai_compatible' and not target.get('provider_only'):
         raise ValueError('A matched live comparison requires a pinned target endpoint.')
     # Each arm can have its own dollar ceiling. Record ceilings and early stops in the result.
     config['provider'].pop('max_cost_usd', None)
@@ -80,6 +81,8 @@ def audit_profiles(config_path):
         raise ValueError('The common audit needs an OpenRouter configuration with exactly two fixed judges.')
     profiles = []
     for slot, profile in zip(SLOTS, (cfg.judges.primary, cfg.judges.secondary_a)):
+        if profile.transport == 'chatgpt_plan':
+            raise ValueError('The standalone common audit requires two OpenRouter judge routes.')
         if not profile.max_price or not profile.max_context_tokens or Decimal(profile.max_price['request']) != 0:
             raise ValueError('Each audit judge needs bounded token prices, a context limit and zero per-request price.')
         frozen = profile.to_dict(include_system_prompt=False)

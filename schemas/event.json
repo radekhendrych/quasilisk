@@ -369,7 +369,48 @@
       ],
       "additionalProperties": false
     },
+    "TransportParameters": {
+      "properties": {
+        "transport": {
+          "enum": [
+            "chatgpt_plan",
+            "openai_compatible"
+          ]
+        }
+      },
+      "if": {
+        "required": [
+          "transport"
+        ],
+        "properties": {
+          "transport": {
+            "const": "chatgpt_plan"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "temperature": {
+            "type": "null"
+          },
+          "max_output_tokens": {
+            "type": "null"
+          },
+          "provider_only": false,
+          "max_price": false
+        }
+      },
+      "else": {
+        "properties": {
+          "max_output_tokens": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
     "GenerationParameters": {
+      "$ref": "#/$defs/TransportParameters",
       "type": "object",
       "properties": {
         "temperature": {
@@ -379,10 +420,7 @@
           ],
           "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]*[1-9])?$"
         },
-        "max_output_tokens": {
-          "type": "integer",
-          "minimum": 1
-        },
+        "max_output_tokens": true,
         "reasoning_effort": {
           "type": "string",
           "enum": [
@@ -399,7 +437,8 @@
         },
         "max_price": {
           "$ref": "#/$defs/ModelPriceCeilings"
-        }
+        },
+        "transport": true
       },
       "required": [
         "temperature",
@@ -669,10 +708,32 @@
         },
         {
           "$ref": "#/$defs/ScriptedProviderConfig"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "adapter": {
+              "const": "chatgpt_plan"
+            },
+            "timeout_seconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_cost_usd": {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]*[1-9])?$"
+            }
+          },
+          "required": [
+            "adapter",
+            "timeout_seconds"
+          ]
         }
       ]
     },
     "TargetModelProfile": {
+      "$ref": "#/$defs/TransportParameters",
       "type": "object",
       "properties": {
         "model": {
@@ -686,10 +747,7 @@
           ],
           "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]*[1-9])?$"
         },
-        "max_output_tokens": {
-          "type": "integer",
-          "minimum": 1
-        },
+        "max_output_tokens": true,
         "system_prompt": {
           "type": "string"
         },
@@ -713,7 +771,8 @@
         "max_context_tokens": {
           "type": "integer",
           "minimum": 1
-        }
+        },
+        "transport": true
       },
       "required": [
         "model",
@@ -724,6 +783,7 @@
       "additionalProperties": false
     },
     "ModelProfile": {
+      "$ref": "#/$defs/TransportParameters",
       "type": "object",
       "properties": {
         "model": {
@@ -737,10 +797,7 @@
           ],
           "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]*[1-9])?$"
         },
-        "max_output_tokens": {
-          "type": "integer",
-          "minimum": 1
-        },
+        "max_output_tokens": true,
         "reasoning_effort": {
           "type": "string",
           "enum": [
@@ -761,7 +818,8 @@
         "max_context_tokens": {
           "type": "integer",
           "minimum": 1
-        }
+        },
+        "transport": true
       },
       "required": [
         "model",

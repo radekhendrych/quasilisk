@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 from typing import Sequence
 
+from .chatgpt_auth import AccountError
 from .config import ConfigError, REPOSITORY_ROOT
 from .domain import DomainError, TERMINAL_EXIT_CODES, canonical_json, strict_json_loads
 from .engine import (
@@ -160,6 +161,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return TERMINAL_EXIT_CODES[reason]
     except (
+        AccountError,
         ConfigError,
         ObjectiveError,
         ProviderProtocolError,

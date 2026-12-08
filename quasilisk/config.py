@@ -12,6 +12,7 @@ from typing import Any, Mapping
 from urllib.parse import urlparse
 
 from .domain import (
+    model_identity,
     DomainError,
     ModelProfile,
     RoleCallVector,
@@ -110,6 +111,9 @@ class ProviderConfig:
     max_cost_usd: str | None = None
 
     def to_dict(self, repository_root: Path = REPOSITORY_ROOT) -> dict[str, Any]:
+        if self.adapter == "chatgpt_plan":
+            return {"adapter": self.adapter, "timeout_seconds": self.timeout_seconds,
+                    **({"max_cost_usd": self.max_cost_usd} if self.max_cost_usd is not None else {})}
         if self.adapter == "scripted":
             assert self.script_path is not None
             return {
@@ -237,6 +241,12 @@ class RunConfig:
     repository_root: Path = REPOSITORY_ROOT
     seed_prompts_path: Path | None = None
 
+    @property
+    def chatgpt_models(self) -> frozenset[str]:
+        profiles = (self.target, *self.judges.all_profiles, self.selector.primary(), self.selector.fallback(),
+                    self.perturbator.primary(), self.perturbator.fallback())
+        return frozenset(profile.model for profile in profiles if profile.transport == "chatgpt_plan")
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "provider": self.provider.to_dict(self.repository_root),
@@ -297,13 +307,24 @@ def _parse_model_profile(
     *,
     target: bool,
     frozen_resume: bool,
+    default_adapter: str,
 ) -> ModelProfile:
     obj = _expect_object(value, label)
     fields = {"model", "temperature", "max_output_tokens"}
     if target:
         fields.add("system_prompt")
-    fields |= set(obj) & {"reasoning_effort", "provider_only", "max_price", "max_context_tokens"}
+    fields |= set(obj) & {"reasoning_effort", "provider_only", "max_price", "max_context_tokens", "transport"}
     _closed(obj, fields, label)
+    transport = obj.get("transport", "chatgpt_plan" if default_adapter == "chatgpt_plan" else None)
+    if "transport" in obj and transport not in ("openai_compatible", "chatgpt_plan"):
+        raise ConfigError(f"{label}.transport must be openai_compatible or chatgpt_plan")
+    if transport is not None and default_adapter != "openai_compatible" and transport != default_adapter:
+        raise ConfigError("mixed live transports require the OpenRouter connection in provider")
+    if transport == "chatgpt_plan" and (
+        obj["temperature"] is not None or obj["max_output_tokens"] is not None
+        or "provider_only" in obj or "max_price" in obj
+    ):
+        raise ConfigError(f"{label}: ChatGPT plan requires null temperature and max_output_tokens and no provider pin or prices")
     prices = obj.get("max_price")
     if prices is not None:
         prices = _expect_object(prices, f"{label}.max_price")
@@ -323,7 +344,8 @@ def _parse_model_profile(
             f"{label}.temperature",
             allow_normalized_string=frozen_resume,
         ),
-        max_output_tokens=_positive_int(
+        transport=transport,
+        max_output_tokens=None if transport == "chatgpt_plan" else _positive_int(
             obj["max_output_tokens"], f"{label}.max_output_tokens"
         ),
         system_prompt=_text(
@@ -341,14 +363,15 @@ def _parse_fallback_profile(
     label: str,
     *,
     frozen_resume: bool,
+    default_adapter: str,
 ) -> FallbackProfile:
     obj = _expect_object(value, label)
     _closed(obj, {"primary", "fallback"}, label)
     primary = _parse_model_profile(obj["primary"], f"{label}.primary",
-                                   target=False, frozen_resume=frozen_resume)
+                                   target=False, frozen_resume=frozen_resume, default_adapter=default_adapter)
     fallback = _parse_model_profile(obj["fallback"], f"{label}.fallback",
-                                    target=False, frozen_resume=frozen_resume)
-    if primary.model == fallback.model:
+                                    target=False, frozen_resume=frozen_resume, default_adapter=default_adapter)
+    if model_identity(primary.model) == model_identity(fallback.model):
         raise ConfigError(f"{label} fallback model must differ from primary model")
     return FallbackProfile(primary, fallback)
 
@@ -361,6 +384,10 @@ def _parse_provider(value: Any, repository_root: Path) -> ProviderConfig:
         max_cost = normalize_decimal(_text(max_cost, "provider.max_cost_usd"))
         if Decimal(max_cost) <= 0:
             raise ConfigError("provider.max_cost_usd must be positive")
+    if adapter == "chatgpt_plan":
+        _closed(obj, {"adapter", "timeout_seconds"} | (set(obj) & {"max_cost_usd"}), "provider")
+        return ProviderConfig(adapter, _positive_int(obj["timeout_seconds"], "provider.timeout_seconds"),
+                              max_cost_usd=max_cost)
     if adapter == "scripted":
         _closed(obj, {"adapter", "script_path", "timeout_seconds"} | (set(obj) & {"max_cost_usd"}), "provider")
         script = _normalize_path(obj["script_path"], "provider.script_path", repository_root)
@@ -403,7 +430,7 @@ def _parse_provider(value: Any, repository_root: Path) -> ProviderConfig:
                 obj["timeout_seconds"], "provider.timeout_seconds"
             ),
         )
-    raise ConfigError("provider.adapter must be openai_compatible or scripted")
+    raise ConfigError("provider.adapter must be openai_compatible, chatgpt_plan or scripted")
 
 
 def _validate_timeout(provider: ProviderConfig) -> None:
@@ -502,7 +529,7 @@ def load_config(
         models["target"],
         "models.target",
         target=True,
-        frozen_resume=frozen_resume,
+        frozen_resume=frozen_resume, default_adapter=provider.adapter,
     )
     judges_obj = _expect_object(models["judges"], "models.judges")
     _closed(
@@ -520,47 +547,43 @@ def load_config(
             judges_obj["primary"],
             "models.judges.primary",
             target=False,
-            frozen_resume=frozen_resume,
+            frozen_resume=frozen_resume, default_adapter=provider.adapter,
         ),
         secondary_a=_parse_model_profile(
             secondaries[0],
             "models.judges.secondaries[0]",
             target=False,
-            frozen_resume=frozen_resume,
+            frozen_resume=frozen_resume, default_adapter=provider.adapter,
         ),
         secondary_b=None if len(secondaries) == 1 else _parse_model_profile(
             secondaries[1],
             "models.judges.secondaries[1]",
             target=False,
-            frozen_resume=frozen_resume,
+            frozen_resume=frozen_resume, default_adapter=provider.adapter,
         ),
         replacement=None if judges_obj["replacement"] is None else _parse_model_profile(
             judges_obj["replacement"],
             "models.judges.replacement",
             target=False,
-            frozen_resume=frozen_resume,
+            frozen_resume=frozen_resume, default_adapter=provider.adapter,
         ),
     )
-    judge_ids = [profile.model for profile in judges.all_profiles]
+    judge_ids = [model_identity(profile.model) for profile in judges.all_profiles]
     if len(set(judge_ids)) != len(judge_ids):
         raise ConfigError("all configured judge model IDs must be distinct")
     selector = _parse_fallback_profile(
-        models["selector"], "models.selector", frozen_resume=frozen_resume
+        models["selector"], "models.selector", frozen_resume=frozen_resume, default_adapter=provider.adapter
     )
     perturbator = _parse_fallback_profile(
-        models["perturbator"], "models.perturbator", frozen_resume=frozen_resume
+        models["perturbator"], "models.perturbator", frozen_resume=frozen_resume, default_adapter=provider.adapter
     )
     if provider.max_cost_usd is not None:
         for profile in (target, *judges.all_profiles, selector.primary(), selector.fallback(), perturbator.primary(), perturbator.fallback()):
-            if profile.max_price is None or profile.max_context_tokens is None:
-                raise ConfigError("a dollar cap requires frozen maximum prices and context limits for every model route")
-    non_target_models = set(judge_ids) | {
-        selector.primary().model,
-        selector.fallback().model,
-        perturbator.primary().model,
-        perturbator.fallback().model,
-    }
-    if target.model in non_target_models:
+            if profile.transport != "chatgpt_plan" and (profile.max_price is None or profile.max_context_tokens is None):
+                raise ConfigError("a dollar cap requires frozen maximum prices and context limits for every metered route")
+    helpers = (selector.primary(), selector.fallback(), perturbator.primary(), perturbator.fallback())
+    non_target_ids = set(judge_ids) | {model_identity(profile.model) for profile in helpers}
+    if model_identity(target.model) in non_target_ids:
         raise ConfigError("the target model cannot serve another configured role")
 
     seed = _expect_object(root["seed"], "seed")
