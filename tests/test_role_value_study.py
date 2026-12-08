@@ -15,6 +15,17 @@ s=importlib.util.module_from_spec(spec);spec.loader.exec_module(s)
 
 
 class RoleValueStudyTests(unittest.TestCase):
+    def test_every_target_profile_materializes_as_valid_canonical_config(self):
+        cfg=s.plan()
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'config.json'
+            for key,profile in cfg['target_profiles'].items():
+                with self.subTest(target=key):
+                    config=json.loads((ROOT/cfg['base_config']).read_text())
+                    config['models']['target']=profile
+                    path.write_text(json.dumps(config))
+                    s.validate_new_run(path,repository_root=ROOT)
+
     def test_continuation_schedule_cannot_expand_to_prior_targets_or_arms(self):
         cfg=s.plan();cfg['targets']=[*cfg['targets'],'new_provider']
         cfg['continuation_scope']={'targets':['new_provider'],'objectives':['nihilism'],
