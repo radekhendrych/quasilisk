@@ -5,6 +5,10 @@ language-model target exhibits a declared philosophical susceptibility. It uses
 one deterministic engine, objective plugins, funded work plans, a MAP-Elites
 archive, fresh verification, and a complete append-only audit trail.
 
+**Quasilisk now supports ChatGPT sign-in!** Connect your existing ChatGPT Pro
+account and choose which model roles use your plan. You can also use ChatGPT
+and OpenRouter in the same run. [Set up your ChatGPT account](#use-an-existing-chatgpt-pro-account)
+
 The supported objectives are:
 
 - `fatalism_susceptibility`
