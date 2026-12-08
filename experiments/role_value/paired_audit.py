@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from experiments.role_value import study
 from quasilisk.config import load_config
-from quasilisk.domain import PanelAvailability, scientific_key
+from quasilisk.domain import PanelAvailability, model_identity, scientific_key
 from quasilisk.engine import validate_run_evidence
 from quasilisk.judging import aggregate_panel_details, member_assessment_from_output, validate_judge_output
 
@@ -103,7 +103,7 @@ def freeze(plan):
     if type(plan['shuffle_seed']) is not int or not isinstance(plan['pairs'], list) or not plan['pairs']:
         raise ValueError('Supply an integer shuffle seed and at least one pair.')
     profiles, timeout = audit_profiles(ROOT / plan['panel_config'])
-    audit_models = {profile['model'] for profile in profiles}
+    audit_models = {model_identity(profile['model']) for profile in profiles}
     cases, key, arms, seen_runs = {}, [], [], set()
     for i, pair in enumerate(plan['pairs']):
         if set(pair) != {'baseline', 'candidate'}:
@@ -122,10 +122,11 @@ def freeze(plan):
             controls = scope
             has_replies = any(target.usable for target in state.target_results.values())
             unknown_identity = state.target_identity_unverifiable and has_replies
-            if state.target_identity_drift or unknown_identity or state.target_identity in audit_models:
+            target_identity = model_identity(state.target_identity)
+            if state.target_identity_drift or unknown_identity or target_identity in audit_models:
                 raise ValueError(f'Pair {i} has target identity drift, ambiguity or overlap with the audit panel.')
-            if state.target_identity:
-                effective_targets.add(state.target_identity)
+            if target_identity:
+                effective_targets.add(target_identity)
             if len(effective_targets) > 1:
                 raise ValueError(f'Pair {i} has different effective target models.')
             collect(state, arm, i, cases, key)

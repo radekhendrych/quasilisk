@@ -49,6 +49,16 @@ class MatchedAuditTests(unittest.TestCase):
         del cfg['models']['target']['provider_only']
         with self.assertRaisesRegex(ValueError, 'pinned target'):
             audit.matched_controls(candidate)
+        cfg['models']['target'].update(transport='chatgpt_plan', model='gpt-example')
+        state = SimpleNamespace(manifest=candidate, run_id='first', terminal_reason='completed_plan',
+            target_results={'t': SimpleNamespace(usable=True)}, target_identity='gpt-example',
+            target_identity_drift=False, target_identity_unverifiable=False)
+        plan = dict(pairs=[{'baseline':'first', 'candidate':'second'}], panel_config='panel.json',
+                    shuffle_seed=1, audit_budget_usd='1', output_directory='unused')
+        with patch.object(audit, 'validate_run_evidence', return_value=state), \
+             patch.object(audit, 'audit_profiles', return_value=([{'model':'openai/gpt-example'}], 10)), \
+             self.assertRaisesRegex(ValueError, 'overlap with the audit panel'):
+            audit.freeze(plan)
 
     def test_blind_rescoring_deduplicates_text_keeps_denominators_and_resumes(self):
         fixture = json.loads((audit.ROOT / 'fixtures/judging/raw_verdict_cap.json').read_text())[0]
